@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Check what is actually serving, as root, on this host.
+#
+#   oh-verify                      # the release /opt/openhands/current points to
+#   oh-verify --conversation ID    # also: this conversation opens
+#   oh-verify --secret NAME        # also: this saved secret decrypts (value not shown)
+#   oh-verify --release DIR        # expect a specific release
+#
+# Passes only if all three services run from the expected release, the
+# ingress serves that release's frontend build, the agent-server reports that
+# release's version, and auth behaves (401 without the key, 200 with it).
+set -uo pipefail
+
+EXPECT="$(readlink -f /opt/openhands/current 2>/dev/null || true)"
+CONVERSATION=""; SECRET=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --conversation) CONVERSATION="$2"; shift 2 ;;
+    --secret) SECRET="$2"; shift 2 ;;
+    --release) EXPECT="$(readlink -f "$2")"; shift 2 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[ -f "$EXPECT/RELEASE" ] || { echo "FAIL no release at ${EXPECT:-/opt/openhands/current}"; exit 1; }
+KEY="$(sed -n 's/^LOCAL_BACKEND_API_KEY=//p' /etc/openhands/openhands.env)"
+BASE=http://127.0.0.1:8000
+FAILED=0
+ok()   { printf 'ok   %s\n' "$*"; }
+fail() { printf 'FAIL %s\n' "$*"; FAILED=1; }
+code() { curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@"; }
+
+# Wait up to 120 s for the stack (agent-server and automation) to answer after a (re)start.
+for _ in $(seq 1 60); do
+  [ "$(curl -s --max-time 2 "$BASE/alive")" = '{"status":"ok"}' ] \
+    && [ "$(code -H "X-Session-API-Key: $KEY" "$BASE/api/automation/v1")" = 200 ] && break
+  sleep 2
+done
+
+for unit in openhands-agent-server openhands-automation openhands-ingress; do
+  pid="$(systemctl show -p MainPID --value "$unit" 2>/dev/null)"
+  if [ -z "$pid" ] || [ "$pid" = 0 ]; then fail "$unit is not running"; continue; fi
+  cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"
+  case "$cmd" in
+    *"$EXPECT/"*) ok "$unit runs from $(basename "$EXPECT")" ;;
+    *) fail "$unit runs something else: ${cmd:0:160}" ;;
+  esac
+done
+
+[ "$(curl -s --max-time 5 "$BASE/alive")" = '{"status":"ok"}' ] && ok "/alive" || fail "/alive does not answer ok"
+
+# The served frontend is this release's build: its hashed entry asset is served.
+asset="$(grep -o '/assets/[^"]*\.js' "$EXPECT/canvas/build/index.html" | head -1)"
+if [ -n "$asset" ] && [ "$(code "$BASE$asset")" = 200 ] && [ "$(code "$BASE/")" = 200 ]; then
+  ok "frontend build of this release is served ($asset)"
+else
+  fail "frontend build of this release is not what is served"
+fi
+
+want="$(sed -n 's/^agent_server_version=//p' "$EXPECT/RELEASE")"
+got="$(curl -s --max-time 5 -H "X-Session-API-Key: $KEY" "$BASE/server_info" | jq -r .version 2>/dev/null)"
+[ -n "$want" ] && [ "$got" = "$want" ] && ok "agent-server version $got" || fail "agent-server version '$got', expected '$want'"
+
+[ "$(code "$BASE/api/conversations/count")" = 401 ] && ok "API refuses calls without the key" || fail "API answers without the key"
+[ "$(code -H "X-Session-API-Key: $KEY" "$BASE/api/conversations/count")" = 200 ] && ok "API accepts the key" || fail "API refuses the key"
+[ "$(code -H "X-Session-API-Key: $KEY" "$BASE/api/automation/v1")" = 200 ] && ok "automation API answers" || fail "automation API does not answer"
+
+if [ -n "$CONVERSATION" ]; then
+  id="$(curl -s --max-time 5 -H "X-Session-API-Key: $KEY" "$BASE/api/conversations/$CONVERSATION" | jq -r .id 2>/dev/null)"
+  [ "${id//-/}" = "${CONVERSATION//-/}" ] && ok "conversation $CONVERSATION opens" || fail "conversation $CONVERSATION does not open"
+fi
+
+if [ -n "$SECRET" ]; then
+  v="$(curl -s --max-time 5 -w '\n%{http_code}' -H "X-Session-API-Key: $KEY" "$BASE/api/settings/secrets/$SECRET")"
+  [ "$(tail -n1 <<<"$v")" = 200 ] && [ -n "$(head -n -1 <<<"$v")" ] && ok "secret $SECRET decrypts" || fail "secret $SECRET does not decrypt"
+fi
+
+if [ "$FAILED" -ne 0 ]; then echo "VERIFY FAILED"; exit 1; fi
+echo "VERIFIED"

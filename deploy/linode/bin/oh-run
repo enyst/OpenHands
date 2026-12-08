@@ -6,11 +6,14 @@
 #
 # It mirrors docker/entrypoint.sh from the Canvas repo, minus Docker: same
 # ports, same data paths (under /var/lib/openhands/.openhands), same routes.
+# Everything it runs comes from the release /opt/openhands/current points to.
 set -euo pipefail
 
 SERVICE="${1:?usage: oh-run agent-server|automation|ingress}"
-APP=/opt/openhands
-CANVAS="$(readlink -f "$APP/src/canvas")"  # scripts check they are main by real path
+# Resolve once at start: a later switch of `current` only takes effect on restart.
+RELEASE="$(readlink -f /opt/openhands/current)"
+[ -f "$RELEASE/RELEASE" ] || { echo "No deployed release at /opt/openhands/current; run oh-deploy." >&2; exit 1; }
+CANVAS="$RELEASE/canvas"
 DEFAULTS="$CANVAS/config/defaults.json"
 
 : "${LOCAL_BACKEND_API_KEY:?LOCAL_BACKEND_API_KEY missing from /etc/openhands/openhands.env}"
@@ -61,14 +64,14 @@ uvicorn_level() {
 case "$SERVICE" in
   agent-server)
     # Loopback only: the ingress is the single way in.
-    exec "$APP/venvs/agent-server/bin/agent-server" \
+    exec "$RELEASE/venvs/agent-server/bin/agent-server" \
       --host 127.0.0.1 --port "$AGENT_SERVER_PORT" \
       --import-modules canvas_ui_tool
     ;;
 
   automation)
     export AUTOMATION_DB_URL="${AUTOMATION_DB_URL:-sqlite+aiosqlite:///$OPENHANDS_DIR/$(cfg .paths.automationDb)}"
-    exec "$APP/venvs/automation/bin/uvicorn" openhands.automation.app:app \
+    exec "$RELEASE/venvs/automation/bin/uvicorn" openhands.automation.app:app \
       --host 127.0.0.1 --port "$AUTOMATION_PORT" \
       --log-level "$(uvicorn_level "$LOG_LEVEL")"
     ;;

@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Restore OpenHands data from an encrypted backup. Services must be stopped.
+#
+#   sudo oh-restore --identity /root/age-key.txt --latest     # newest on BACKUP_REMOTE
+#   sudo oh-restore --identity /root/age-key.txt FILE.tar.zst.age
+#
+# Before running: /etc/openhands/openhands.env must be the saved copy that
+# belongs to this data (the restore refuses if its key fingerprints differ).
+# The current data folder, if any, is moved aside, never deleted.
+set -euo pipefail
+umask 077
+[ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+
+IDENTITY=""; FILE=""; LATEST=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --identity) IDENTITY="$2"; shift 2 ;;
+    --latest) LATEST=1; shift ;;
+    *) FILE="$1"; shift ;;
+  esac
+done
+[ -r "$IDENTITY" ] || { echo "Give --identity: the age private key file (keep it off this host afterwards)." >&2; exit 2; }
+[ -n "$FILE" ] || [ "$LATEST" -eq 1 ] || { echo "Give a backup file or --latest." >&2; exit 2; }
+
+for unit in openhands-agent-server openhands-automation openhands-ingress; do
+  if systemctl is-active --quiet "$unit"; then
+    echo "STOP: $unit is running. Run: systemctl stop openhands.target openhands-agent-server openhands-automation openhands-ingress" >&2
+    exit 1
+  fi
+done
+
+DATA=/var/lib/openhands
+DEST=/var/backups/openhands
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$DEST"
+
+if [ "$LATEST" -eq 1 ]; then
+  # shellcheck source=/dev/null
+  . /etc/openhands/backup.env
+  RCLONE=(rclone --config /etc/openhands/rclone.conf)
+  NAME="$("${RCLONE[@]}" lsf --include 'openhands-*.tar.zst.age' "$BACKUP_REMOTE" | sort | tail -1)"
+  [ -n "$NAME" ] || { echo "No backups found at $BACKUP_REMOTE" >&2; exit 1; }
+  echo "== Downloading $NAME"
+  "${RCLONE[@]}" copyto "$BACKUP_REMOTE/$NAME" "$DEST/$NAME"
+  FILE="$DEST/$NAME"
+fi
+
+STAGE="$(mktemp -d /var/lib/.openhands-restore-XXXXXX)"
+trap 'rm -rf "$STAGE"' EXIT
+echo "== Decrypting $(basename "$FILE")"
+age -d -i "$IDENTITY" "$FILE" | zstd -dq | tar -x -C "$STAGE"
+[ -d "$STAGE/var/lib/openhands" ] && [ -f "$STAGE/meta/keys.sha256" ] || { echo "Not an OpenHands backup." >&2; exit 1; }
+
+echo "== Checking keys against /etc/openhands/openhands.env"
+[ -f /etc/openhands/openhands.env ] || { echo "STOP: put the saved openhands.env at /etc/openhands/openhands.env (root, 0600) first." >&2; exit 1; }
+while read -r k want; do
+  got="$(sed -n "s/^$k=//p" /etc/openhands/openhands.env | sha256sum | cut -c1-64)"
+  [ "$got" = "$want" ] || { echo "STOP: $k in /etc/openhands/openhands.env does not match this backup." >&2; exit 1; }
+done < "$STAGE/meta/keys.sha256"
+
+echo "== Putting SQLite copies in place"
+( cd "$STAGE/sqlite" && find . -type f -print0 ) | while IFS= read -r -d '' f; do
+  install -D -m 0600 "$STAGE/sqlite/$f" "$STAGE/var/lib/openhands/$f"
+done
+
+if [ -d "$DATA" ] && [ -n "$(ls -A "$DATA" 2>/dev/null)" ]; then
+  echo "== Moving current data aside to $DATA.pre-restore-$STAMP"
+  mv "$DATA" "$DATA.pre-restore-$STAMP"
+else
+  rm -rf "$DATA"
+fi
+mv "$STAGE/var/lib/openhands" "$DATA"
+chown -R openhands:openhands "$DATA"
+chmod 0700 "$DATA"
+
+echo "== Restored. The backup was taken while this release was running:"
+sed 's/^/   /' "$STAGE/meta/DEPLOYED"
+c="$(sed -n 's/^canvas_commit=//p' "$STAGE/meta/DEPLOYED")"
+a="$(sed -n 's/^agent_server_commit=//p' "$STAGE/meta/DEPLOYED")"
+cat <<EOF
+
+Next:
+  1. Deploy that release (the checkouts need those commits; git fetch if not):
+       sudo /opt/openhands/bin/oh-deploy ${c:-CANVAS_COMMIT} ${a:-AGENT_COMMIT}
+  2. Check a conversation you know:
+       sudo /opt/openhands/bin/oh-verify --conversation CONVERSATION_ID
+  3. Remove the age private key from this host: shred -u $IDENTITY
+EOF
