@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Nightly backup of OpenHands data (run by openhands-backup.timer as root).
+#
+# Writes /var/backups/openhands/openhands-<UTC stamp>.tar.zst containing:
+#   - a consistent copy of every SQLite database (sqlite3 .backup)
+#   - everything else under /var/lib/openhands (conversations, settings,
+#     secrets store, workspaces, projects), minus caches
+#   - /etc/openhands (config + the keys that decrypt the data)
+# Keeps the last KEEP_DAYS days. These copies are on the same disk: they guard
+# against mistakes, not against losing the Linode. See README for off-box.
+set -euo pipefail
+umask 077
+
+DATA=/var/lib/openhands
+DEST=/var/backups/openhands
+KEEP_DAYS="${KEEP_DAYS:-14}"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+STAGE="$(mktemp -d /var/backups/openhands/.stage-XXXXXX)"
+trap 'rm -rf "$STAGE"' EXIT
+
+# Consistent snapshots of live SQLite files (WAL-safe).
+mkdir -p "$STAGE/sqlite"
+while IFS= read -r -d '' db; do
+  rel="${db#"$DATA"/}"
+  mkdir -p "$STAGE/sqlite/$(dirname "$rel")"
+  sqlite3 "$db" ".backup '$STAGE/sqlite/$rel'"
+done < <(find "$DATA" -xdev -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print0)
+
+tar --zstd -cf "$DEST/openhands-$STAMP.tar.zst" \
+  --exclude='*.db-wal' --exclude='*.db-shm' \
+  --exclude="${DATA#/}/.cache" --exclude="${DATA#/}/.npm" \
+  --exclude='node_modules' \
+  -C / "${DATA#/}" etc/openhands \
+  -C "$STAGE" sqlite
+
+find "$DEST" -maxdepth 1 -name 'openhands-*.tar.zst' -mtime +"$KEEP_DAYS" -delete
+ls -lh "$DEST/openhands-$STAMP.tar.zst"

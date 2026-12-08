@@ -1,0 +1,8 @@
+[Unit]
+Description=Nightly backup of OpenHands data
+
+[Service]
+Type=oneshot
+ExecStart=/opt/openhands/bin/oh-backup
+Nice=10
+IOSchedulingClass=idle

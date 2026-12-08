@@ -1,0 +1,7 @@
+[Unit]
+Description=OpenHands (agent-server, automation, ingress)
+Wants=openhands-agent-server.service openhands-automation.service openhands-ingress.service
+After=network-online.target
+
+[Install]
+WantedBy=multi-user.target
