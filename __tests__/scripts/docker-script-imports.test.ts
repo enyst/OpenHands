@@ -61,8 +61,8 @@ function imageScriptGraph(): { scripts: Set<string>; packages: Set<string> } {
     ].map((match) => match[1]);
 
     for (const specifier of specifiers) {
-      if (specifier.startsWith("./")) {
-        queue.push(specifier.slice(2));
+      if (specifier.startsWith("./") || specifier.startsWith("../")) {
+        queue.push(path.posix.join(path.posix.dirname(script), specifier));
       } else if (!specifier.startsWith("node:")) {
         const [scope, name] = specifier.split("/");
         packages.add(scope.startsWith("@") ? `${scope}/${name}` : scope);
@@ -82,8 +82,10 @@ describe("Docker image script imports", () => {
   });
 
   it.each([...scripts].sort())("copies %s into /opt/agent-canvas", (script) => {
+    // A script in a folder (scripts/canvas-auth/) comes with its whole folder.
+    const [top] = script.split("/");
     expect(dockerfile).toContain(
-      `COPY scripts/${script} /opt/agent-canvas/${script}`,
+      `COPY scripts/${top} /opt/agent-canvas/${top}`,
     );
   });
 

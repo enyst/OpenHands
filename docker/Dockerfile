@@ -163,6 +163,8 @@ COPY scripts/mars-session.mjs /opt/agent-canvas/mars-session.mjs
 COPY scripts/mars-guest-front.mjs /opt/agent-canvas/mars-guest-front.mjs
 COPY scripts/tunnel-client.mjs /opt/agent-canvas/tunnel-client.mjs
 COPY scripts/tunnel-registry.mjs /opt/agent-canvas/tunnel-registry.mjs
+# Member sign-in; static-server.mjs imports it, and it imports ../bind-host.mjs etc.
+COPY scripts/canvas-auth /opt/agent-canvas/canvas-auth
 COPY --from=frontend-build /build/node_modules/ws /opt/agent-canvas/node_modules/ws
 COPY --from=frontend-build /build/node_modules/httpxy /opt/agent-canvas/node_modules/httpxy
 COPY --from=frontend-build /build/node_modules/sirv /opt/agent-canvas/node_modules/sirv

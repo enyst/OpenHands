@@ -294,6 +294,7 @@ describe("sign-in", () => {
       "/\\evil.example",
       "/%2F%2Fevil.example",
       "/auth/token",
+      "/a/..//evil.example",
     ]) {
       expect(safeReturnPath(bad)).toBe("/");
     }
@@ -721,6 +722,10 @@ describe("automation gate", () => {
     expect(
       classifyAutomationRequest("GET", "/api/automation/v1/../v1/usage"),
     ).toBeNull();
+    // Encoded letters name the route the service will see.
+    expect(classifyAutomationRequest("GET", "/api/automation/v1/%75sage")).toBe(
+      "write",
+    );
   });
 
   it("lets a read token read and refuses its writes; forwards allowed calls with the local key only", async () => {
@@ -800,6 +805,40 @@ describe("automation gate", () => {
     ).toEqual([
       ["Engel", "POST", "/api/automation/v1/abc/dispatch", 200],
       ["Legacy session key", "DELETE", "/api/automation/v1/abc", 200],
+    ]);
+  });
+});
+
+describe("automation run tokens", () => {
+  it("passes a run's own token through unchanged on KV and outcome routes only", async () => {
+    const host = await startHost();
+    const runToken = "eyJhbGciOiJIUzI1NiJ9.run.token";
+    const call = (method: string, path: string) =>
+      // The host's gate is under test here, not an agent-server API call.
+      // eslint-disable-next-line local/no-direct-agent-server-fetch
+      fetch(`${host.origin}/api/automation${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${runToken}` },
+      });
+
+    const kv = await call("PUT", "/v1/kv/progress");
+    const outcomes = await call("POST", "/v1/outcomes");
+    const elsewhere = await call("POST", "/v1/abc/dispatch");
+
+    expect([kv.status, outcomes.status, elsewhere.status]).toEqual([
+      200, 200, 401,
+    ]);
+    expect(host.forwarded).toEqual([
+      {
+        url: "/api/automation/v1/kv/progress",
+        key: undefined,
+        authorization: `Bearer ${runToken}`,
+      },
+      {
+        url: "/api/automation/v1/outcomes",
+        key: undefined,
+        authorization: `Bearer ${runToken}`,
+      },
     ]);
   });
 });

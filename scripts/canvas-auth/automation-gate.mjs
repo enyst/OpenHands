@@ -91,6 +91,27 @@ const TABLE = [
 }));
 
 /**
+ * Routes that also take the automation service's own per-run token
+ * (`AUTOMATION_KV_TOKEN` and the outcomes token, HS256 with the service's KV
+ * secret). A run sends it as a bearer the host cannot verify; the host
+ * forwards it unchanged and the service checks it, so it never gains the
+ * local key's power.
+ */
+const SERVICE_TOKEN_PATTERN = /^\/v1\/(kv(\/.*)?|outcomes)\/?$/;
+
+/** Whether a request path is one that takes the service's per-run token. */
+export function takesServiceToken(url) {
+  const rest = String(url ?? "")
+    .split("?")[0]
+    .slice(AUTOMATION_PREFIX.length);
+  try {
+    return SERVICE_TOKEN_PATTERN.test(decodeURIComponent(rest));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The class of an automation request, or null when the host does not know
  * the route (refused).
  *
@@ -121,7 +142,7 @@ export function classifyAutomationRequest(method, url) {
   for (const route of TABLE) {
     if (
       (route.methods.has(upper) || route.methods.has(asGet)) &&
-      route.pattern.test(rest)
+      route.pattern.test(decoded)
     ) {
       return route.routeClass;
     }

@@ -48,7 +48,10 @@ import {
 } from "../bind-host.mjs";
 import { readRequestBody } from "../http-body.mjs";
 import { openSecretStore } from "../mars-secret-store.mjs";
-import { classifyAutomationRequest } from "./automation-gate.mjs";
+import {
+  classifyAutomationRequest,
+  takesServiceToken,
+} from "./automation-gate.mjs";
 import {
   PAGE_CSP,
   SIGN_IN_SCRIPT,
@@ -130,6 +133,8 @@ export function safeReturnPath(value, fallback = "/") {
       return fallback;
     const parsed = new URL(value, "https://local.invalid");
     if (parsed.origin !== "https://local.invalid") return fallback;
+    // Dot segments can normalize "/a/..//host" into a protocol-relative path.
+    if (parsed.pathname.startsWith("//")) return fallback;
     if (parsed.pathname.startsWith(`${AUTH_PREFIX}/`)) return fallback;
     return parsed.pathname + parsed.search + parsed.hash;
   } catch {
@@ -1120,6 +1125,17 @@ export function createCanvasAuth({
         audience: "automation",
         cookie: false,
       });
+      if (
+        !principal &&
+        /^Bearer\s+\S/i.test(String(req.headers.authorization ?? "")) &&
+        takesServiceToken(req.url)
+      ) {
+        // A run's own scoped token: the service verifies it; it goes on
+        // unchanged, without the local key.
+        delete req.headers.cookie;
+        delete req.headers["x-session-api-key"];
+        return false;
+      }
       if (!principal) {
         send(res, 401, {
           error: { code: "unauthenticated", message: "Sign in first." },
