@@ -254,7 +254,7 @@ How to write and prove new entries: [../mapping.md](../mapping.md).
 | F22 | [Creating automations](F22-automation-creation.md) | templates, setup dialog, custom automations, import | `/automations/templates`, `/automations/new/<id>` | LLM | 33 |
 | F23 | [Automation detail, runs and editing](F23-automation-detail.md) | detail page, runs, logs, edit dialog, triggers, debug | `/automations/<id>` | LLM; runs | 47 |
 | F24 | [Automation Git Sync](F24-git-sync.md) | configure, sync cycles, encryption, status | `/automations/git-sync` | `fixture git-repo` | 27 |
-| F25 | [Backends, Cloud and sharing](F25-backends-and-cloud.md) | add, edit, remove and switch backends, per-backend consent, Cloud login, shared pages | backend selector | a second stack; Cloud account (blocked) | 36 |
+| F25 | [Backends, Cloud and sharing](F25-backends-and-cloud.md) | add, edit, remove and switch backends, per-backend consent, Cloud login, shared pages, DigitalOcean sign-in and agent access, pairing another device | backend selector | a second stack; Cloud account (blocked); DigitalOcean account for approval | 39 |
 | F26 | [Launcher modes, Docker, desktop and library](F26-runtime-variants.md) | launcher flags, partial stacks, LAN bind, Docker, Electron, embeddable library | a terminal | Docker/Electron where available | 43 |
 | F27 | [Workspace tools](F27-workspace-tools.md) | terminal, browser, planner, task list, usage, `canvas_ui_control` | drawer tabs | LLM | 34 |
 | F28 | [Automation setup page](F28-automation-setup-page.md) | blank form, kind toggle, schedule presets, event fields, timeout, draft save and validation, draft Test, Create | **Add Automation → Create Automation**, `/automations/setup`, draft Resume, kebab Edit | automation service; no LLM | 25 |
@@ -265,7 +265,7 @@ How to write and prove new entries: [../mapping.md](../mapping.md).
 | F33 | [Member sign-in](F33-member-sign-in.md) | host sign-in page and gate, seeded and refused sign-in, invite redemption, guest, sign-out and sessions, access tokens, write guard, automation role gate | any page with `OH_CANVAS_AUTH=members`; `/auth/sign-in`; invite links | `fixtures/sign-in-standin.mjs` (GitHub/Google stand-in); real providers blocked | 10 |
 | F34 | [Members](F34-members.md) | member list, access changes, last write member, disable/enable, sign out everywhere, GitHub and Google invites, pending invites, read and guest views, session lost elsewhere, key-only Canvas | Settings → **Members**, command menu, `/settings/members` | F33's stand-in run; signed-in member | 14 |
 
-34 families, 968 sub-features. `control-openhands map ids` lists every ID with its file.
+34 families, 971 sub-features. `control-openhands map ids` lists every ID with its file.
 
 ### Neighbouring families
 
