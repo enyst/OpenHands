@@ -50,6 +50,10 @@ describe("Docker sign-in secrets", () => {
       "OH_CANVAS_AUTH=members",
       "kept={jwk}",
     ]);
+    // Before any setup utility runs: right after the defaults are loaded.
+    expect(entrypoint.indexOf("# >>> canvas-auth-secrets")).toBeLessThan(
+      entrypoint.indexOf('PORT="${PORT:-'),
+    );
     // Every static server (main and public-mode) issues tokens with that key.
     const launches = entrypoint.match(
       /^.*node \/opt\/agent-canvas\/static-server\.mjs/gm,

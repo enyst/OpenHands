@@ -50,7 +50,7 @@ function loadPrivateJwk(text) {
 }
 
 /**
- * @param {{ env: Record<string, string | undefined>, secretStore: { read: Function, write: Function, isPersistent: boolean }, log: (m: string) => void }} options
+ * @param {{ env: Record<string, string | undefined>, secretStore: { read: Function, write: Function, isPersistent: boolean, label?: string }, log: (m: string) => void }} options
  */
 export function loadSigningKey({ env, secretStore, log }) {
   let privateKey;
@@ -58,15 +58,30 @@ export function loadSigningKey({ env, secretStore, log }) {
   if (configured) {
     privateKey = loadPrivateJwk(configured);
   } else {
-    const stored = secretStore.read(SIGNING_KEY_ACCOUNT);
+    // Fixed messages: the store's own error text (a keyring tool's stderr)
+    // is not ours to log. Startup still stops, since there is no signer.
+    let stored;
+    try {
+      stored = secretStore.read(SIGNING_KEY_ACCOUNT);
+    } catch {
+      throw new Error(
+        `could not read the token signing key (${SIGNING_KEY_ACCOUNT}) from ${secretStore.label ?? "the secret store"}; is the keyring unlocked for this user?`,
+      );
+    }
     if (stored) {
       privateKey = loadPrivateJwk(stored);
     } else {
       ({ privateKey } = generateKeyPairSync("ec", { namedCurve: "P-384" }));
-      secretStore.write(
-        SIGNING_KEY_ACCOUNT,
-        JSON.stringify(privateKey.export({ format: "jwk" })),
-      );
+      try {
+        secretStore.write(
+          SIGNING_KEY_ACCOUNT,
+          JSON.stringify(privateKey.export({ format: "jwk" })),
+        );
+      } catch {
+        throw new Error(
+          `could not save a new token signing key (${SIGNING_KEY_ACCOUNT}) to ${secretStore.label ?? "the secret store"}; is the keyring unlocked for this user?`,
+        );
+      }
       if (!secretStore.isPersistent) {
         log(
           "the token signing key is kept in memory only, so it changes on restart; set OH_SECRET_KEY or OH_CANVAS_AUTH_SIGNING_KEY to keep it.",

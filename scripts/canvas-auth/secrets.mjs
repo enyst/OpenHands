@@ -135,6 +135,8 @@ const SET_NAMES = {
 };
 
 async function main(argv) {
+  // Values come on stdin; nothing this command runs inherits a sign-in secret.
+  dropAuthSecrets(process.env);
   const keyring = openOsKeychain({ env: process.env, exists: existsSync });
   const out = console.log;
   const err = console.error;

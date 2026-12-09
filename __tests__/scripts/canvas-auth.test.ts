@@ -1217,6 +1217,26 @@ describe("provider secrets", () => {
     expect(messages.join("\n")).not.toContain("leaked-bytes-123");
   });
 
+  it("stops on an unreadable signing key with a fixed message, never the keyring tool's words", async () => {
+    const refusing = {
+      ...createMemoryStore(),
+      label: "Secret Service",
+      read(): string | null {
+        throw new Error("Secret Service refused to read: leaked-bytes-456");
+      },
+    };
+
+    const failure = await startHost({}, { secretStore: refusing }).then(
+      () => null,
+      (error: Error) => error.message,
+    );
+
+    expect(failure).toMatch(
+      /could not read the token signing key \(canvas-auth-signing-key\) from Secret Service/,
+    );
+    expect(failure).not.toContain("leaked-bytes-456");
+  });
+
   it("gives a launcher's sign-in secrets back to the ingress alone", () => {
     const launcherEnv: Record<string, string | undefined> = {
       PATH: "/usr/bin",

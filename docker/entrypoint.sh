@@ -84,6 +84,17 @@ if [ -f /opt/agent-canvas/defaults.env ]; then
   . /opt/agent-canvas/defaults.env
 fi
 
+# >>> canvas-auth-secrets: extracted by the regression test below.
+# First, before any tool runs: member sign-in secrets never reach the
+# agent-server, automation or a setup utility. The
+# provider client secrets are read only from the OS keyring, so the old
+# variables are dropped; the signing-key override goes to the static server
+# (the token issuer) alone.
+unset OH_CANVAS_GITHUB_CLIENT_SECRET OH_CANVAS_GOOGLE_CLIENT_SECRET
+CANVAS_AUTH_SIGNING_KEY="${OH_CANVAS_AUTH_SIGNING_KEY:-}"
+unset OH_CANVAS_AUTH_SIGNING_KEY
+# <<< canvas-auth-secrets
+
 PORT="${PORT:-${CONFIG_PROXY_PORT:-8000}}"
 AGENT_SERVER_PORT="${AGENT_SERVER_PORT:-${CONFIG_AGENT_SERVER_PORT:-18000}}"
 AUTOMATION_PORT="${AUTOMATION_PORT:-${CONFIG_AUTOMATION_PORT:-18001}}"
@@ -603,15 +614,6 @@ trap cleanup EXIT
 trap 'exit 0' SIGINT SIGTERM
 # <<< docker-exit-status
 
-# >>> canvas-auth-secrets: extracted by the regression test below.
-# Member sign-in secrets never reach the agent-server or automation. The
-# provider client secrets are read only from the OS keyring, so the old
-# variables are dropped; the signing-key override goes to the static server
-# (the token issuer) alone.
-unset OH_CANVAS_GITHUB_CLIENT_SECRET OH_CANVAS_GOOGLE_CLIENT_SECRET
-CANVAS_AUTH_SIGNING_KEY="${OH_CANVAS_AUTH_SIGNING_KEY:-}"
-unset OH_CANVAS_AUTH_SIGNING_KEY
-# <<< canvas-auth-secrets
 
 # ── 1. Start Agent Server ────────────────────────────────────────────────────
 log "Starting agent-server on port $AGENT_SERVER_PORT..."

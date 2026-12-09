@@ -5,6 +5,8 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { dropAuthSecrets } from "./canvas-auth/secrets.mjs";
+
 import {
   buildAgentServerCommand,
   buildAgentServerEnv,
@@ -122,6 +124,8 @@ function spawnProcess(command, args, options = {}) {
 }
 
 async function main() {
+  // First: an extra backend runs no member sign-in, so it gets no sign-in secret.
+  dropAuthSecrets(process.env);
   const config = buildExtraBackendConfig();
 
   if (process.env.OH_AGENT_SERVER_LOCAL_PATH) {
