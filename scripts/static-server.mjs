@@ -39,6 +39,9 @@ import {
   DEFAULT_BIND_HOST,
   isForeignLoopbackRequest,
 } from "./bind-host.mjs";
+import { AUTOMATION_PREFIX } from "./canvas-auth/automation-gate.mjs";
+import { mountCanvasAuth } from "./canvas-auth/index.mjs";
+import { resolveFeaturePolicy } from "./feature-policy.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {
   createProxyHandlers,
@@ -106,6 +109,8 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
     vscodeBasePath: null,
     // Also settable via the --disable-telemetry flag below.
     disableTelemetry: isEnvFlagEnabled(env.AGENT_CANVAS_DISABLE_TELEMETRY),
+    // Resolved after the argument loop so a bad policy cannot break --help.
+    featurePolicy: null,
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -198,6 +203,11 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
         throw new Error(`Unknown flag: ${flag}`);
     }
   }
+
+  // Throws on an invalid policy so startup fails instead of serving full
+  // Canvas. After the loop above so `--help` still works when the environment
+  // holds a bad policy — that is when the operator most needs the usage text.
+  config.featurePolicy = resolveFeaturePolicy(env);
 
   // Fallback: allow the session API key to be supplied via the
   // SESSION_API_KEY environment variable instead of the command line, so
@@ -306,6 +316,14 @@ OPTIONS:
                                mode to cleanly reject API paths.
   -h, --help                   Show this help
 
+ENVIRONMENT:
+  AGENT_CANVAS_FEATURES        Inline JSON feature policy, e.g.
+                               {"version":1,"disabled":["backends.add"]}.
+                               IDs are listed in config/features.json.
+  AGENT_CANVAS_FEATURES_FILE   Path to a JSON file with the same policy.
+                               Setting both, or an invalid policy, is a
+                               startup error.
+
 ROUTING:
   • Routes are matched by longest prefix first (most-specific wins).
   • Reject prefixes are checked before SPA fallback — matching requests
@@ -370,6 +388,10 @@ ROUTING:
  *   event) at runtime without VITE_DO_NOT_TRACK baked in. Read by
  *   `isDoNotTrackEnabled()` in `#/services/telemetry`. Enabled by
  *   AGENT_CANVAS_DISABLE_TELEMETRY=1 or the --disable-telemetry flag.
+ *
+ * - `featurePolicy`: the operator's resolved feature policy (see
+ *   `feature-policy.mjs`), exposed as `window.__AGENT_CANVAS_FEATURE_POLICY__`.
+ *   Read by `readInjectedFeaturePolicy()` in `#/feature-policy/feature-policy`.
  */
 export function serializeForInlineScript(value) {
   return JSON.stringify(value)
@@ -387,6 +409,7 @@ function makeConfigInjectionScript(
   basePath,
   vscodeBasePath,
   disableTelemetry,
+  featurePolicy,
 ) {
   const parts = [];
 
@@ -446,6 +469,12 @@ function makeConfigInjectionScript(
     parts.push(`window.__AGENT_CANVAS_DO_NOT_TRACK__=true;`);
   }
 
+  if (featurePolicy) {
+    parts.push(
+      `window.__AGENT_CANVAS_FEATURE_POLICY__=${serializeForInlineScript(featurePolicy)};`,
+    );
+  }
+
   if (parts.length === 0) return "";
 
   return `<script>(function(){${parts.join("")}}());</script>`;
@@ -467,6 +496,7 @@ async function serveInjectedIndexHtml(
     basePath,
     vscodeBasePath,
     disableTelemetry,
+    featurePolicy,
   } = {},
 ) {
   let content;
@@ -484,6 +514,7 @@ async function serveInjectedIndexHtml(
     basePath,
     vscodeBasePath,
     disableTelemetry,
+    featurePolicy,
   );
   // Inject right before </head> so the key is available before any app code runs.
   // replace() targets the first (and only) </head> in well-formed HTML.
@@ -534,6 +565,7 @@ function needsRuntimeInjection(injectionOpts) {
     injectionOpts.lockToCloud ||
     injectionOpts.vscodeBasePath ||
     injectionOpts.disableTelemetry ||
+    injectionOpts.featurePolicy ||
     (injectionOpts.basePath && injectionOpts.basePath !== "/"),
   );
 }
@@ -689,6 +721,7 @@ export function startStaticServer(config) {
     basePath: normalizeBasePath(config.basePath),
     vscodeBasePath: config.vscodeBasePath || null,
     disableTelemetry: config.disableTelemetry || false,
+    featurePolicy: config.featurePolicy || null,
   };
   const basePath = injectionOpts.basePath;
   const rejectPrefixes = config.rejectPrefixes ?? [];
@@ -708,6 +741,14 @@ export function startStaticServer(config) {
     sessionApiKey: config.sessionApiKey || null,
     basePath,
   });
+  // Member sign-in (OH_CANVAS_AUTH=members): /auth/*, a sign-in gate on page
+  // navigations, and the role check in front of the automation service.
+  const auth = mountCanvasAuth({
+    host,
+    port: config.port,
+    basePath,
+    sessionApiKey: config.sessionApiKey || null,
+  });
 
   const server = createServer((req, res) => {
     if (isForeignLoopbackRequest(req, host)) {
@@ -716,9 +757,17 @@ export function startStaticServer(config) {
       return;
     }
     const url = req.url ?? "/";
+    if (auth?.handleHttp(req, res)) return;
     if (marsWeb?.handleHttp(req, res)) return;
     const backend = route(url);
     if (backend) {
+      if (
+        auth &&
+        matchesPathPrefix(url, AUTOMATION_PREFIX) &&
+        auth.gateAutomation(req, res)
+      ) {
+        return;
+      }
       // The editor is advertised as `<origin><prefix>/?tkn=<token>`, and that
       // token is agent-server's session key. The workbench loads webviews,
       // previews and extension content from that document, so without this a
@@ -726,6 +775,8 @@ export function startStaticServer(config) {
       if (matchesAnyPrefix(url, noReferrerPrefixes)) {
         res.setHeader("Referrer-Policy", "no-referrer");
       }
+      // No backend gets the member session cookie.
+      auth?.stripSessionCookie(req);
       if (
         config.runtimeServicesInfo &&
         isServerInfoRequest(req) &&
@@ -737,6 +788,7 @@ export function startStaticServer(config) {
       proxy.proxyHttp(req, res, backend);
       return;
     }
+    if (auth?.guardPage(req, res)) return;
     handleStatic(
       req,
       res,
@@ -760,8 +812,15 @@ export function startStaticServer(config) {
       return;
     }
     if (marsWeb?.handleUpgrade(req, socket, head)) return;
+    // The automation service has no sockets; with members on, its gate
+    // cannot check one, so none passes.
+    if (auth && matchesPathPrefix(req.url ?? "/", AUTOMATION_PREFIX)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
     const backend = route(req.url ?? "/");
     if (backend) {
+      auth?.stripSessionCookie(req);
       proxy.proxyWebSocket(req, socket, head, backend);
       return;
     }
@@ -770,6 +829,7 @@ export function startStaticServer(config) {
   server.on("close", uninstallDiagnostics);
   server.on("close", () => {
     void marsWeb?.dispose().catch(() => {});
+    auth?.dispose();
   });
 
   return new Promise((resolveListen) => {
@@ -794,6 +854,11 @@ export function startStaticServer(config) {
       }
       if (config.lockToCloud) {
         console.log(`  Backend setup locked to Cloud: ${config.lockToCloud}`);
+      }
+      if (config.featurePolicy?.disabled.length) {
+        console.log(
+          `  Features disabled: ${config.featurePolicy.disabled.join(", ")}`,
+        );
       }
       console.log("  * (default) -> static files + SPA fallback");
       console.log("");

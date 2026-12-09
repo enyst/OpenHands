@@ -149,6 +149,9 @@ COPY --from=frontend-build /build/build /opt/agent-canvas/frontend
 # Copy the static-server scripts and their production runtime deps.
 COPY scripts/static-server.mjs /opt/agent-canvas/static-server.mjs
 COPY scripts/bind-host.mjs /opt/agent-canvas/bind-host.mjs
+COPY scripts/feature-policy.mjs /opt/agent-canvas/feature-policy.mjs
+# feature-policy.mjs reads ../config/features.json relative to itself.
+COPY config/features.json /opt/config/features.json
 COPY scripts/proxy-utils.mjs /opt/agent-canvas/proxy-utils.mjs
 # static-server.mjs mounts the MARS web bridge, which pulls in these modules.
 COPY scripts/http-body.mjs /opt/agent-canvas/http-body.mjs
@@ -163,6 +166,8 @@ COPY scripts/mars-session.mjs /opt/agent-canvas/mars-session.mjs
 COPY scripts/mars-guest-front.mjs /opt/agent-canvas/mars-guest-front.mjs
 COPY scripts/tunnel-client.mjs /opt/agent-canvas/tunnel-client.mjs
 COPY scripts/tunnel-registry.mjs /opt/agent-canvas/tunnel-registry.mjs
+# Member sign-in; static-server.mjs imports it, and it imports ../bind-host.mjs etc.
+COPY scripts/canvas-auth /opt/agent-canvas/canvas-auth
 COPY --from=frontend-build /build/node_modules/ws /opt/agent-canvas/node_modules/ws
 COPY --from=frontend-build /build/node_modules/httpxy /opt/agent-canvas/node_modules/httpxy
 COPY --from=frontend-build /build/node_modules/sirv /opt/agent-canvas/node_modules/sirv

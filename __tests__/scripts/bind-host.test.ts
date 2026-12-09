@@ -75,6 +75,21 @@ describe("bind-host", () => {
     expect(policy.strippedSessionKey).toBe(false);
   });
 
+  it("never puts the session key in the page when member sign-in is on, even on loopback", () => {
+    const policy = applySessionKeyPolicy({
+      host: "127.0.0.1",
+      sessionApiKey: "secret-key",
+      allowLanSessionKey: true,
+      env: { OH_CANVAS_AUTH: "members" },
+      warn: () => {},
+    });
+    expect(policy).toEqual({
+      sessionApiKey: null,
+      authRequired: true,
+      strippedSessionKey: true,
+    });
+  });
+
   it("emits --host for child processes", () => {
     expect(bindHostArgs("127.0.0.1")).toEqual(["--host", "127.0.0.1"]);
   });
