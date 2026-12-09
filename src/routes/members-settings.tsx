@@ -105,8 +105,15 @@ export function MembersSettingsScreen() {
   const enable = (member: Member) =>
     updateMember.mutate({ id: member.id, update: { status: "active" } });
 
+  // A question asked while the member could manage is dropped once they no
+  // longer can (role lowered, or signed out, while it was open), so it cannot
+  // come back when the page returns in read-only mode.
+  React.useEffect(() => {
+    if (!canManage) setConfirmation(null);
+  }, [canManage]);
+
   const confirm = () => {
-    if (!confirmation) return;
+    if (!confirmation || !canManage) return;
     // A refusal is toasted with the host's own reason (the query client's
     // mutation error handler), e.g. that the last write member must stay.
     const done = { onSettled: () => setConfirmation(null) };
@@ -336,7 +343,7 @@ export function MembersSettingsScreen() {
         </>
       ) : null}
 
-      {confirmation ? (
+      {confirmation && canManage ? (
         <ConfirmationModal
           text={confirmationText}
           onConfirm={confirm}

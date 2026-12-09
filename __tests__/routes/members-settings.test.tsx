@@ -520,4 +520,28 @@ describe("Members settings", () => {
       .click(screen.getByRole("button", { name: "BUTTON$RETRY" }));
     expect(await screen.findByText("grace@example.com")).toBeVisible();
   });
+
+  it("drops an open confirmation when the role is lowered meanwhile", async () => {
+    const session = vi
+      .spyOn(membersService, "getMemberSession")
+      .mockResolvedValue(signedIn(writer));
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada, grace]);
+    const update = vi.spyOn(membersService, "updateMember");
+    const client = renderWithClient();
+    await screen.findByTestId("members-table");
+    await userEvent
+      .setup()
+      .click(within(rowFor("Grace")).getByTestId("member-disable-button"));
+    expect(screen.getByTestId("confirmation-modal")).toBeVisible();
+
+    // Lowered to read elsewhere while the question is open.
+    session.mockResolvedValue(signedIn({ ...writer, role: "read" }));
+    await act(() =>
+      client.refetchQueries({ queryKey: MEMBERS_QUERY_KEYS.currentMember }),
+    );
+
+    expect(await screen.findByTestId("members-read-only-note")).toBeVisible();
+    expect(screen.queryByTestId("confirmation-modal")).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
 });
