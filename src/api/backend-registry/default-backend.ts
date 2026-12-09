@@ -69,19 +69,22 @@ export function makeDefaultLocalBackend(): Backend | null {
   };
 }
 
+/** Id for the member backend when `default-local` already names another host. */
+export const MEMBER_BACKEND_ID = "member-local";
+
 /**
- * The served-origin agent-server for a signed-in member of a Canvas host
- * with member sign-in. It carries no key: the host sends the member's
- * short-lived token on every request it forwards there.
+ * The agent-server behind this page's own origin, for a signed-in member of a
+ * Canvas host with member sign-in. It carries no key: the host sends the
+ * member's short-lived token on every request it forwards there, so it must
+ * be the page's origin even when a separate backend URL is configured.
  */
-export function makeMemberLocalBackend(): Backend | null {
+export function makeMemberLocalBackend(id: string): Backend | null {
   if (getLockedCloudHost()) return null;
-  const host = getAgentServerBaseUrl();
-  if (!host) return null;
+  if (typeof window === "undefined") return null;
   return {
-    id: SEEDED_DEFAULT_BACKEND_ID,
+    id,
     name: DEFAULT_LOCAL_BACKEND_NAME,
-    host,
+    host: window.location.origin,
     apiKey: "",
     kind: "local",
   };

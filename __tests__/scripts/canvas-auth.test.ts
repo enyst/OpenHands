@@ -1,10 +1,19 @@
 // @vitest-environment node
 import { createPublicKey, verify } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeAll, afterAll, describe, expect, it } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  afterAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { classifyAutomationRequest } from "../../scripts/canvas-auth/automation-gate.mjs";
 import {
@@ -583,7 +592,7 @@ describe("agent-server requests", () => {
     ).toEqual([["Engel", "POST", "/api/conversations", 200]]);
   });
 
-  it("refuses a member's write or socket from another origin, and stops at sign-out", async () => {
+  it("refuses a member's write, socket or named-origin read from another origin", async () => {
     const host = await startHost();
     const engel = await signedInWriter(host);
 
@@ -595,46 +604,75 @@ describe("agent-server requests", () => {
       method: "DELETE",
       headers: { Cookie: engel.cookie! },
     });
+    const readFromSibling = await raw(
+      host,
+      "/api/conversations/abc/workspace/a.txt",
+      {
+        headers: { Cookie: engel.cookie!, Origin: "http://sibling.localhost" },
+      },
+    );
     const ended: string[] = [];
     const socket = { end: (reply: string) => ended.push(reply) };
-    const upgrade = (origin: string) =>
-      host.auth.gateAgentServerUpgrade(
-        {
-          method: "GET",
-          url: "/sockets/events/abc",
-          headers: {
-            cookie: engel.cookie!,
-            origin,
-            host: new URL(host.origin).host,
-          },
-        } as never,
-        socket as never,
-      );
-    const siblingSocket = upgrade("http://sibling.localhost");
+    const siblingSocket = host.auth.gateAgentServerUpgrade(
+      {
+        method: "GET",
+        url: "/sockets/events/abc",
+        headers: {
+          cookie: engel.cookie!,
+          origin: "http://sibling.localhost",
+          host: new URL(host.origin).host,
+        },
+      } as never,
+      socket as never,
+    );
+
+    expect(
+      [fromSibling, withoutOrigin, readFromSibling].map((r) => r.status),
+    ).toEqual([403, 403, 403]);
+    expect(siblingSocket).toBe(true);
+    expect(ended).toEqual([expect.stringContaining("403 Forbidden")]);
+    expect(host.toAgentServer).toEqual([]);
+  });
+
+  it("ends a member's access, open sockets included, at sign-out, and mints no workspace cookie", async () => {
+    const host = await startHost();
+    const engel = await signedInWriter(host);
+    const sessionCookie = engel.cookie!;
+    const socket = Object.assign(new EventEmitter(), {
+      end: vi.fn(),
+      destroy: vi.fn(),
+    });
     const ownRequest = {
       method: "GET",
       url: "/sockets/events/abc",
       headers: {
-        cookie: engel.cookie!,
+        cookie: sessionCookie,
         origin: host.origin,
         host: new URL(host.origin).host,
       } as Record<string, string>,
     };
+
+    const workspaceSession = await engel.post("/api/auth/workspace-session");
     const ownSocket = host.auth.gateAgentServerUpgrade(
       ownRequest as never,
       socket as never,
     );
     await engel.post("/auth/sign-out", {});
-    await raw(host, "/api/settings", {
-      headers: { Cookie: `oh=${engel.cookie}` },
-    });
+    await vi.waitFor(() => expect(socket.destroy).toHaveBeenCalled());
+    await raw(host, "/api/settings", { headers: { Cookie: sessionCookie } });
 
-    expect([fromSibling.status, withoutOrigin.status]).toEqual([403, 403]);
-    expect([siblingSocket, ownSocket]).toEqual([true, false]);
-    expect(ended).toEqual([expect.stringContaining("403 Forbidden")]);
+    // Answered by the host: the agent-server never mints a cookie for a member.
+    expect(workspaceSession.status).toBe(204);
+    expect(ownSocket).toBe(false);
     expect(ownRequest.headers.authorization).toMatch(/^Bearer /);
     expect(ownRequest.headers.cookie).toBeUndefined();
-    expect(host.toAgentServer.map((r) => r.authorization)).toEqual([undefined]);
+    // The revoked session gets no token.
+    expect(host.toAgentServer).toEqual([
+      expect.objectContaining({
+        url: "/api/settings",
+        authorization: undefined,
+      }),
+    ]);
   });
 });
 

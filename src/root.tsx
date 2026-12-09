@@ -387,20 +387,24 @@ export default function App() {
   // Member sign-in (Canvas host with OH_CANVAS_AUTH=members): a signed-in
   // member needs no key. The host turns the member's session into a
   // short-lived token on every request it forwards to the agent-server, so
-  // the key screen is only for hosts without member sign-in.
+  // the key screen is only for hosts without member sign-in. Asked even when
+  // a key was saved before members were turned on: a member's page drops it.
+  const memberSignInApplies =
+    bakedKeyMissing && !isActiveCloudBackend && !isActiveMarsSession;
   const memberSignIn = useQuery({
     queryKey: QUERY_KEYS.MEMBER_SIGN_IN,
     queryFn: getMemberSignIn,
-    enabled: keyMissing,
+    enabled: memberSignInApplies,
     retry: false,
     staleTime: 1000 * 60 * 5,
     meta: { disableToast: true },
   });
   const waitingForMemberSignIn =
-    keyMissing && memberSignIn.isPending && !memberSignIn.isError;
-  const isSignedInMember = keyMissing && memberSignIn.data === "member";
+    memberSignInApplies && memberSignIn.isPending && !memberSignIn.isError;
+  const isSignedInMember =
+    memberSignInApplies && memberSignIn.data === "member";
   const redirectingToMemberSignIn =
-    keyMissing && memberSignIn.data === "signed_out";
+    memberSignInApplies && memberSignIn.data === "signed_out";
   const authMissing =
     keyMissing && !waitingForMemberSignIn && !isSignedInMember;
   const restoringMarsTunnel = useRestoreMarsTunnels();
@@ -483,7 +487,9 @@ export default function App() {
       !authMissing &&
       !waitingForMemberSignIn &&
       !redirectingToMemberSignIn &&
-      !showFirstRunOnboarding &&
+      // A member's access is checked before onboarding, which would
+      // otherwise offer the key form to a member the agent-server refuses.
+      (!showFirstRunOnboarding || isSignedInMember) &&
       !restoringMarsTunnel &&
       mainAppAuthAllowsBackendQueries,
   });
@@ -533,8 +539,20 @@ export default function App() {
   }, [memberRefused, queryClient]);
 
   // Member sign-in decides whether there is a backend to onboard with.
-  if (waitingForMemberSignIn || redirectingToMemberSignIn) {
+  if (
+    waitingForMemberSignIn ||
+    redirectingToMemberSignIn ||
+    (isSignedInMember && showFirstRunOnboarding && config.isPending)
+  ) {
     return <AgentServerBootstrapLoading />;
+  }
+
+  if (memberRefused) {
+    return memberSignIn.isFetching ? (
+      <AgentServerBootstrapLoading />
+    ) : (
+      <MemberRefusedScreen />
+    );
   }
 
   if (showFirstRunOnboarding) {
@@ -553,14 +571,6 @@ export default function App() {
     (cookieSessionMaybeExpired && mainAppAuth.isFetching)
   ) {
     return <AgentServerBootstrapLoading />;
-  }
-
-  if (memberRefused) {
-    return memberSignIn.isFetching ? (
-      <AgentServerBootstrapLoading />
-    ) : (
-      <MemberRefusedScreen />
-    );
   }
 
   // No key at all after onboarding was skipped/completed → auth screen.

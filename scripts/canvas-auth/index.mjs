@@ -145,6 +145,12 @@ const AGENT_SERVER_AUDIENCE = "agent-server";
 // A cached token is reused while it has at least this long left.
 const TOKEN_REUSE_MARGIN_MS = 60 * 1000;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+// Open member sockets are checked against their session this often (and
+// right after any change made through /auth).
+const SOCKET_SWEEP_MS = 10 * 1000;
+// The agent-server's workspace cookie outlives a sign-out; members never need
+// it, because the host sends a fresh token with every workspace request.
+const WORKSPACE_SESSION_PATH = "/api/auth/workspace-session";
 
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const UNSAFE_PATH_CHARS = /[\x00-\x1f\x7f\\]/;
@@ -497,8 +503,10 @@ export function createCanvasAuth({
    *
    * A request that changes something, and every socket, must come from this
    * host's own origin: the cookie alone would let a page on a sibling
-   * subdomain act as the member. The session cookie itself never reaches
-   * the backend.
+   * subdomain act as the member. A read that names another origin is refused
+   * too, since the agent-server allows credentialed cross-origin reads;
+   * navigations and same-origin GETs send no Origin and pass. The session
+   * cookie itself never reaches the backend.
    *
    * Returns null when no member session is involved; otherwise the member,
    * the method and whether the request was refused.
@@ -507,6 +515,7 @@ export function createCanvasAuth({
     const bringsCredential = Boolean(
       req.headers.authorization || req.headers["x-session-api-key"],
     );
+    const secret = bringsCredential ? null : readCookie(req, cookieName);
     const resolved = bringsCredential ? null : sessionFromCookie(req);
     const cookie = withoutCookie(req.headers.cookie, cookieName);
     if (cookie === undefined) delete req.headers.cookie;
@@ -515,13 +524,30 @@ export function createCanvasAuth({
     const principal = memberPrincipal(resolved.member, resolved.session.id);
     const method = (req.method ?? "GET").toUpperCase();
     const changes = upgrade || !SAFE_METHODS.has(method);
-    if (changes && !isOwnOrigin(req)) {
+    const namesOrigin = req.headers.origin !== undefined;
+    if ((changes || namesOrigin) && !isOwnOrigin(req)) {
       return { principal, method, changes, refused: true };
     }
     if (!config.audiences.includes(AGENT_SERVER_AUDIENCE)) return null;
     req.headers.authorization = `Bearer ${forwardTokenFor(principal, resolved.session.id)}`;
-    return { principal, method, changes, refused: false };
+    return { principal, method, changes, refused: false, secret };
   }
+
+  // Member sockets the host let through, with the session that opened them.
+  const memberSockets = new Set();
+
+  /** Close every member socket whose session ended or whose role changed. */
+  function sweepMemberSockets() {
+    for (const entry of memberSockets) {
+      const resolved = store.resolveSession(entry.secret);
+      if (!resolved || resolved.member.role !== entry.role) {
+        memberSockets.delete(entry);
+        entry.socket.destroy();
+      }
+    }
+  }
+  const socketSweep = setInterval(sweepMemberSockets, SOCKET_SWEEP_MS);
+  socketSweep.unref?.();
 
   // ── HTTP helpers ────────────────────────────────────────────────────────
 
@@ -1145,13 +1171,19 @@ export function createCanvasAuth({
     /** Serve /auth/*; false for any other path. */
     handleHttp(req, res) {
       if (!isAuthPath(req.url)) return false;
-      route(req, res).catch((error) => {
-        if (res.headersSent) {
-          res.destroy();
-          return;
-        }
-        sendError(res, error);
-      });
+      const method = (req.method ?? "GET").toUpperCase();
+      route(req, res)
+        .then(() => {
+          // A sign-out or member change ends that member's open sockets now.
+          if (!SAFE_METHODS.has(method)) sweepMemberSockets();
+        })
+        .catch((error) => {
+          if (res.headersSent) {
+            res.destroy();
+            return;
+          }
+          sendError(res, error);
+        });
       return true;
     },
 
@@ -1284,6 +1316,12 @@ export function createCanvasAuth({
       if (!outcome) return false;
       const route = String(req.url ?? "").split("?")[0];
       if (!outcome.refused) {
+        // No workspace cookie for a member: it would outlive their session.
+        // Their workspace requests carry a fresh token instead.
+        if (route === WORKSPACE_SESSION_PATH) {
+          send(res, 204, null);
+          return true;
+        }
         // Writes are logged with the member who made them; the agent-server
         // itself only sees a token.
         if (outcome.changes) {
@@ -1314,7 +1352,17 @@ export function createCanvasAuth({
     /** The same for a WebSocket upgrade; true when it refused the socket. */
     gateAgentServerUpgrade(req, socket) {
       const outcome = prepareAgentServerRequest(req, { upgrade: true });
-      if (!outcome?.refused) return false;
+      if (!outcome) return false;
+      if (!outcome.refused) {
+        const entry = {
+          socket,
+          secret: outcome.secret,
+          role: outcome.principal.role,
+        };
+        memberSockets.add(entry);
+        socket.once("close", () => memberSockets.delete(entry));
+        return false;
+      }
       writeLog.record(outcome.principal, "agent_server.refused", {
         method: "WEBSOCKET",
         route: String(req.url ?? "").split("?")[0],
@@ -1325,6 +1373,7 @@ export function createCanvasAuth({
     },
 
     dispose() {
+      clearInterval(socketSweep);
       store.close();
     },
   };

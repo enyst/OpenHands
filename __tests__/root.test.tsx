@@ -1025,6 +1025,83 @@ describe("App root agent-server availability guard", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("tells a refused member so on a fresh browser instead of onboarding them to the key form", async () => {
+      publicModeWithoutKey();
+      window.localStorage.removeItem(ONBOARDING_COMPLETED_STORAGE_KEY);
+      server.use(
+        http.get("*/auth/me", () =>
+          HttpResponse.json({
+            member: { id: "guest", display_name: "Guest", role: "read" },
+          }),
+        ),
+        http.get("*/server_info", () =>
+          HttpResponse.json({ detail: "Unauthorized" }, { status: 401 }),
+        ),
+      );
+
+      await renderApp(["/"]);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("member-refused-screen")).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId("onboarding-modal")).not.toBeInTheDocument();
+    });
+
+    it("drops a key saved before member sign-in and keeps backends on other hosts", async () => {
+      publicModeWithoutKey();
+      const sentKeys: (string | null)[] = [];
+      window.localStorage.setItem(
+        "openhands-backends",
+        JSON.stringify([
+          {
+            id: "default-local",
+            name: "Elsewhere",
+            host: "http://elsewhere.test:8000",
+            apiKey: "other-key",
+            kind: "local",
+          },
+          {
+            id: "this-host",
+            name: "Local",
+            host: window.location.origin,
+            apiKey: "stale-shared-key",
+            kind: "local",
+          },
+        ]),
+      );
+      window.localStorage.setItem(
+        "openhands-active-backend",
+        JSON.stringify({ backendId: "this-host", orgId: null }),
+      );
+      __resetActiveStoreForTests();
+      server.use(
+        http.get("*/auth/me", () =>
+          HttpResponse.json({
+            member: { id: "m1", display_name: "Rosa", role: "write" },
+          }),
+        ),
+        http.get("*/server_info", ({ request }) => {
+          sentKeys.push(request.headers.get("X-Session-API-Key"));
+          return HttpResponse.json({ version: "99.0.0" });
+        }),
+      );
+
+      await renderApp(["/"]);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("app-outlet")).toBeInTheDocument();
+      });
+      expect(sentKeys.length).toBeGreaterThan(0);
+      expect(sentKeys.every((key) => key === null)).toBe(true);
+      const stored = JSON.parse(
+        window.localStorage.getItem("openhands-backends")!,
+      );
+      expect(stored).toEqual([
+        expect.objectContaining({ id: "default-local", apiKey: "other-key" }),
+        expect.objectContaining({ id: "this-host", apiKey: "" }),
+      ]);
+    });
+
     it("keeps the API key screen on a host without member sign-in", async () => {
       publicModeWithoutKey();
       server.use(

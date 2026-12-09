@@ -3,7 +3,11 @@ import {
   setActiveSelection,
   setRegisteredBackends,
 } from "./backend-registry/active-store";
-import { makeMemberLocalBackend } from "./backend-registry/default-backend";
+import {
+  MEMBER_BACKEND_ID,
+  SEEDED_DEFAULT_BACKEND_ID,
+  makeMemberLocalBackend,
+} from "./backend-registry/default-backend";
 
 /**
  * Member sign-in on this Canvas host (scripts/canvas-auth, on when the host
@@ -44,20 +48,32 @@ export async function getMemberSignIn(): Promise<MemberSignIn> {
 }
 
 /**
+ * Point the page at the member backend: this origin's agent-server, keyless.
  * Without a baked key the launcher seeds no backend, so a member's first
- * visit registers the served-origin agent-server (keyless) once.
+ * visit adds it. A key saved before member sign-in is dropped from it (the
+ * host would forward a stale or shared key as it is, instead of the
+ * member's token); backends on other hosts are left as they are.
  */
 function registerMemberBackend(): void {
-  const backend = makeMemberLocalBackend();
-  if (!backend) return;
   const backends = getRegisteredBackends();
-  if (backends.some((b) => b.kind === "local" && b.host === backend.host)) {
+  const origin = typeof window === "undefined" ? null : window.location.origin;
+  const existing = backends.find(
+    (b) => b.kind === "local" && !b.marsSessionId && b.host === origin,
+  );
+  if (existing) {
+    if (existing.apiKey) {
+      setRegisteredBackends(
+        backends.map((b) => (b === existing ? { ...b, apiKey: "" } : b)),
+      );
+    }
     return;
   }
-  setRegisteredBackends([
-    ...backends.filter((b) => b.id !== backend.id),
-    backend,
-  ]);
+  const id = backends.some((b) => b.id === SEEDED_DEFAULT_BACKEND_ID)
+    ? MEMBER_BACKEND_ID
+    : SEEDED_DEFAULT_BACKEND_ID;
+  const backend = makeMemberLocalBackend(id);
+  if (!backend) return;
+  setRegisteredBackends([...backends, backend]);
   if (backends.length === 0) {
     setActiveSelection({ backendId: backend.id, orgId: null });
   }
