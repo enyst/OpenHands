@@ -674,6 +674,30 @@ describe("pages", () => {
     expect(signedIn.status).toBe(200);
   });
 
+  it("uses the browser language on the sign-in page and callback errors", async () => {
+    const host = await startHost();
+    const headers = { "Accept-Language": "sv, en;q=0.3, ar-EG;q=0.8" };
+    const signIn = await fetch(`${host.origin}/auth/sign-in`, { headers });
+    const html = await signIn.text();
+    expect(html).toContain('lang="ar" dir="rtl"');
+    expect(html).toContain("تسجيل الدخول باستخدام GitHub");
+
+    const callback = await fetch(`${host.origin}/auth/github/callback`, {
+      headers,
+    });
+    expect(callback.status).toBe(400);
+    expect(await callback.text()).toContain("انتهت محاولة تسجيل الدخول");
+
+    const traditional = await fetch(`${host.origin}/auth/sign-in`, {
+      headers: { "Accept-Language": "zh-Hant-HK" },
+    });
+    expect(await traditional.text()).toContain('lang="zh-TW"');
+    const fallback = await fetch(`${host.origin}/auth/sign-in`, {
+      headers: { "Accept-Language": "sv-SE" },
+    });
+    expect(await fallback.text()).toContain('lang="en"');
+  });
+
   it("serves a sign-in page with a strict policy and one button per configured provider", async () => {
     const host = await startHost();
     const response = await fetch(`${host.origin}/auth/sign-in`);
