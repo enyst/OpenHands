@@ -104,31 +104,35 @@ export function MemberListItem({
                 </span>
               ) : null}
             </div>
-            <div className="flex min-w-0 gap-2 text-xs text-muted">
-              {(member.identities ?? []).map((identity) =>
-                identity.profile_url ? (
-                  <a
-                    key={`${identity.provider}:${identity.display_login}`}
-                    href={identity.profile_url}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="truncate hover:underline"
-                  >
-                    {identity.display_login}
-                  </a>
-                ) : (
-                  <span
-                    key={`${identity.provider}:${identity.display_login}`}
-                    className="truncate"
-                  >
-                    {identity.display_login}
-                  </span>
-                ),
-              )}
-              {member.email ? (
-                <span className="truncate">{member.email}</span>
-              ) : null}
-            </div>
+            {/* Logins and email are for write members; a page whose role
+                was just lowered hides them before the list is read again. */}
+            {canManage ? (
+              <div className="flex min-w-0 gap-2 text-xs text-muted">
+                {(member.identities ?? []).map((identity) =>
+                  identity.profile_url ? (
+                    <a
+                      key={`${identity.provider}:${identity.display_login}`}
+                      href={identity.profile_url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="truncate hover:underline"
+                    >
+                      {identity.display_login}
+                    </a>
+                  ) : (
+                    <span
+                      key={`${identity.provider}:${identity.display_login}`}
+                      className="truncate"
+                    >
+                      {identity.display_login}
+                    </span>
+                  ),
+                )}
+                {member.email ? (
+                  <span className="truncate">{member.email}</span>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
       </td>

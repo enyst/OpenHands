@@ -79,7 +79,7 @@ describe("membersService", () => {
     });
   });
 
-  it("has no current member when nobody is signed in or the host has no member sign-in", async () => {
+  it("tells a signed-out browser apart from a host without member sign-in", async () => {
     const signedOut = vi
       .fn()
       .mockResolvedValue(
@@ -93,8 +93,14 @@ describe("membersService", () => {
       }),
     );
 
-    expect(await membersService.getCurrentMember(signedOut)).toBeNull();
-    expect(await membersService.getCurrentMember(noAuthModule)).toBeNull();
+    expect(await membersService.getMemberSession(signedOut)).toEqual({
+      signInAvailable: true,
+      member: null,
+    });
+    expect(await membersService.getMemberSession(noAuthModule)).toEqual({
+      signInAvailable: false,
+      member: null,
+    });
   });
 
   it("keeps any other failure an error, so a cached member survives a bad refresh", async () => {
@@ -103,7 +109,7 @@ describe("membersService", () => {
       .mockResolvedValue(json({ error: { code: "", message: "down" } }, 503));
 
     await expect(
-      membersService.getCurrentMember(unavailable),
+      membersService.getMemberSession(unavailable),
     ).rejects.toMatchObject({ status: 503 });
   });
 

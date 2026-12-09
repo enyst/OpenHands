@@ -49894,5 +49894,41 @@
     "uk": "members people users invite access roles sign in",
     "ca": "members people users invite access roles sign in",
     "id": "anggota pengguna undang akses members invite"
+  },
+  "MEMBERS$SIGNED_OUT": {
+    "en": "You are signed out. Sign in again to see members.",
+    "ja": "サインアウトしています。メンバーを見るにはもう一度サインインしてください。",
+    "zh-CN": "您已退出登录。请重新登录以查看成员。",
+    "zh-TW": "您已登出。請重新登入以查看成員。",
+    "ko-KR": "로그아웃되었습니다. 멤버를 보려면 다시 로그인하세요.",
+    "no": "Du er logget ut. Logg inn igjen for å se medlemmer.",
+    "it": "Sei disconnesso. Accedi di nuovo per vedere i membri.",
+    "pt": "Você saiu. Entre novamente para ver os membros.",
+    "es": "Has cerrado sesión. Vuelve a iniciar sesión para ver los miembros.",
+    "ar": "لقد سجّلت الخروج. سجّل الدخول مجددًا لرؤية الأعضاء.",
+    "fr": "Vous êtes déconnecté. Reconnectez-vous pour voir les membres.",
+    "tr": "Oturumunuz kapalı. Üyeleri görmek için yeniden giriş yapın.",
+    "de": "Sie sind abgemeldet. Melden Sie sich erneut an, um die Mitglieder zu sehen.",
+    "uk": "Ви вийшли. Увійдіть знову, щоб побачити учасників.",
+    "ca": "Has tancat la sessió. Torna a iniciar-la per veure els membres.",
+    "id": "Anda telah keluar. Masuk lagi untuk melihat anggota."
+  },
+  "MEMBERS$SIGN_IN": {
+    "en": "Sign in",
+    "ja": "サインイン",
+    "zh-CN": "登录",
+    "zh-TW": "登入",
+    "ko-KR": "로그인",
+    "no": "Logg inn",
+    "it": "Accedi",
+    "pt": "Entrar",
+    "es": "Iniciar sesión",
+    "ar": "تسجيل الدخول",
+    "fr": "Se connecter",
+    "tr": "Giriş yap",
+    "de": "Anmelden",
+    "uk": "Увійти",
+    "ca": "Inicia la sessió",
+    "id": "Masuk"
   }
 }

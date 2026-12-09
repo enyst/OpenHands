@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "test-utils";
 import MembersSettingsScreen from "#/routes/members-settings";
@@ -7,6 +8,7 @@ import {
   membersService,
   MembersServiceError,
 } from "#/api/members-service/members-service.api";
+import { MEMBERS_QUERY_KEYS } from "#/hooks/query/query-keys";
 import type {
   CurrentMember,
   Member,
@@ -19,6 +21,24 @@ const writer: CurrentMember = {
   role: "write",
   is_guest: false,
 };
+
+/** Render with a client the test can drive, to stand in for a poll. */
+function renderWithClient() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MembersSettingsScreen />
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+const signedIn = (member: CurrentMember) => ({
+  signInAvailable: true,
+  member,
+});
 
 const member = (overrides: Partial<Member>): Member => ({
   id: "m-x",
@@ -69,7 +89,9 @@ describe("Members settings", () => {
   });
 
   it("lists every member with whether they are signed in", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([
       ada,
       grace,
@@ -103,7 +125,9 @@ describe("Members settings", () => {
   });
 
   it("lets a write member change anyone's access, and shows the host's state after a refusal", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada, grace]);
     const update = vi
       .spyOn(membersService, "updateMember")
@@ -131,7 +155,9 @@ describe("Members settings", () => {
   });
 
   it("disables a member and signs them out everywhere only after confirming", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([
       ada,
       { ...grace, signed_in: true },
@@ -162,7 +188,9 @@ describe("Members settings", () => {
   });
 
   it("invites a GitHub user by login: confirm the person, then hand over the link once", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
     const lookup = vi
       .spyOn(membersService, "lookupGitHubUser")
@@ -224,7 +252,9 @@ describe("Members settings", () => {
   });
 
   it("says so when GitHub has no such account", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
     vi.spyOn(membersService, "lookupGitHubUser").mockResolvedValue(null);
     const user = userEvent.setup();
@@ -243,7 +273,9 @@ describe("Members settings", () => {
   });
 
   it("looks the same name up again after a failed lookup", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
     const lookup = vi
       .spyOn(membersService, "lookupGitHubUser")
@@ -274,7 +306,9 @@ describe("Members settings", () => {
   });
 
   it("keeps the invite link when the provider is switched mid-creation", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
     let answer: (value: { invite: never; url: string }) => void = () => {};
     vi.spyOn(membersService, "createInvite").mockReturnValue(
@@ -302,7 +336,9 @@ describe("Members settings", () => {
   });
 
   it("lists pending invites and revokes one after confirming", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn(writer),
+    );
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
     vi.spyOn(membersService, "listInvites").mockResolvedValue([
       {
@@ -331,12 +367,14 @@ describe("Members settings", () => {
   });
 
   it("shows a read member the list with no controls and no invites", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue({
-      ...writer,
-      id: "m-guest",
-      role: "read",
-      is_guest: true,
-    });
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue(
+      signedIn({
+        ...writer,
+        id: "m-guest",
+        role: "read",
+        is_guest: true,
+      }),
+    );
     // The host sends read callers who is in and with which access only.
     vi.spyOn(membersService, "listMembers").mockResolvedValue(
       [ada, guest].map(({ id, display_name, avatar_url, role, is_guest }) => ({
@@ -364,20 +402,24 @@ describe("Members settings", () => {
   });
 
   it("says the members could not be loaded when the host fails, not that sign-in is off", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockRejectedValue(
+    vi.spyOn(membersService, "getMemberSession").mockRejectedValue(
       new MembersServiceError("down", 503, ""),
     );
 
     renderWithProviders(<MembersSettingsScreen />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByTestId("members-unavailable")).toHaveTextContent(
       "MEMBERS$LOAD_FAILED",
     );
+    expect(screen.getByRole("button", { name: "BUTTON$RETRY" })).toBeVisible();
     expect(screen.queryByTestId("members-not-available")).toBeNull();
   });
 
   it("explains that member sign-in is off on a Canvas without it", async () => {
-    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(null);
+    vi.spyOn(membersService, "getMemberSession").mockResolvedValue({
+      signInAvailable: false,
+      member: null,
+    });
     const listMembers = vi.spyOn(membersService, "listMembers");
 
     renderWithProviders(<MembersSettingsScreen />);
@@ -386,5 +428,61 @@ describe("Members settings", () => {
       await screen.findByTestId("members-not-available"),
     ).toBeInTheDocument();
     expect(listMembers).not.toHaveBeenCalled();
+  });
+
+  it("hides members, emails and controls at once when the host ends the session while the page is open", async () => {
+    const session = vi
+      .spyOn(membersService, "getMemberSession")
+      .mockResolvedValue(signedIn(writer));
+    const list = vi
+      .spyOn(membersService, "listMembers")
+      .mockResolvedValue([{ ...grace, email: "grace@example.com" }]);
+    const client = renderWithClient();
+    await screen.findByText("grace@example.com");
+
+    // Signed out elsewhere: the next read is refused, and so is /auth/me.
+    list.mockRejectedValue(
+      new MembersServiceError("Sign in first.", 401, "unauthenticated"),
+    );
+    session.mockResolvedValue({ signInAvailable: true, member: null });
+    await act(() =>
+      client.refetchQueries({
+        queryKey: MEMBERS_QUERY_KEYS.list,
+      }),
+    );
+
+    expect(await screen.findByTestId("members-signed-out")).toBeVisible();
+    expect(screen.queryByText("grace@example.com")).toBeNull();
+    expect(screen.queryByTestId("member-role-select")).toBeNull();
+    expect(screen.queryByTestId("invite-form")).toBeNull();
+    expect(session.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("drops writer details and controls when the role is lowered elsewhere", async () => {
+    const session = vi
+      .spyOn(membersService, "getMemberSession")
+      .mockResolvedValue(signedIn(writer));
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([
+      { ...grace, email: "grace@example.com" },
+    ]);
+    const invites = vi
+      .spyOn(membersService, "listInvites")
+      .mockResolvedValue([]);
+    const client = renderWithClient();
+    await screen.findByText("grace@example.com");
+
+    // Lowered to read elsewhere: invites are refused; /auth/me says read.
+    invites.mockRejectedValue(new MembersServiceError("No.", 403, "forbidden"));
+    session.mockResolvedValue(signedIn({ ...writer, role: "read" }));
+    await act(() =>
+      client.refetchQueries({
+        queryKey: MEMBERS_QUERY_KEYS.invites,
+      }),
+    );
+
+    expect(await screen.findByTestId("members-read-only-note")).toBeVisible();
+    expect(screen.queryByText("grace@example.com")).toBeNull();
+    expect(screen.queryByTestId("member-role-select")).toBeNull();
+    expect(screen.queryByTestId("invite-form")).toBeNull();
   });
 });

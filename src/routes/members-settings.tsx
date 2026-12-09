@@ -5,6 +5,8 @@ import type {
   Member,
   MemberRole,
 } from "#/api/members-service/members-service.types";
+import { isAuthRefusal } from "#/api/members-service/members-service.api";
+import { BrandButton } from "#/components/features/settings/brand-button";
 import { InviteForm } from "#/components/features/settings/members-settings/invite-form";
 import {
   InviteList,
@@ -19,9 +21,9 @@ import {
   useUpdateMember,
 } from "#/hooks/mutation/use-members-mutations";
 import {
-  useCurrentMember,
   useMemberInvites,
   useMembers,
+  useMemberSession,
 } from "#/hooks/query/use-members";
 import { I18nKey } from "#/i18n/declaration";
 import { Typography } from "#/ui/typography";
@@ -35,6 +37,34 @@ import { cn } from "#/utils/utils";
 
 export const handle = { hideTitle: true };
 
+/** The Canvas host's own sign-in page (scripts/canvas-auth). */
+const SIGN_IN_PATH = "/auth/sign-in";
+const MEMBERS_POLL_MS = 30_000;
+
+function LoadFailed({
+  testId,
+  onRetry,
+}: {
+  testId: string;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation("openhands");
+  return (
+    <div className="flex items-center gap-3">
+      <p
+        role="alert"
+        data-testid={testId}
+        className="text-sm text-status-error"
+      >
+        {t(I18nKey.MEMBERS$LOAD_FAILED)}
+      </p>
+      <BrandButton type="button" variant="secondary" onClick={onRetry}>
+        {t(I18nKey.BUTTON$RETRY)}
+      </BrandButton>
+    </div>
+  );
+}
+
 type PendingConfirmation =
   | { kind: "disable"; member: Member }
   | { kind: "sign-out"; member: Member }
@@ -45,16 +75,20 @@ type PendingConfirmation =
  * whether they are signed in now. Write members also change access, disable
  * people, sign them out everywhere, and invite new people. Read members (and
  * Guest) see who is in and with which access, nothing more: the host sends
- * them no sign-in state, logins or emails. There are no owners: any write member can manage
- * any member, including other write members.
+ * them no sign-in state, logins or emails. There are no owners: any write
+ * member can manage any member, including other write members.
+ *
+ * When the host refuses a read (the session ended, or the role was lowered
+ * elsewhere), the page hides what it loaded under the old session at once
+ * and asks who is signed in again (useMembers).
  */
 export function MembersSettingsScreen() {
   const { t } = useTranslation("openhands");
-  const {
-    data: me,
-    isLoading: isLoadingMe,
-    isError: isMeError,
-  } = useCurrentMember();
+  // Checked as often as the list, so a role lowered or a session ended
+  // elsewhere takes the controls away within one poll.
+  const session = useMemberSession({ refetchInterval: MEMBERS_POLL_MS });
+  const me = session.data?.member ?? null;
+  const isLoadingMe = session.isLoading;
   const canManage = me?.role === "write";
   const members = useMembers(!!me);
   const invites = useMemberInvites(canManage);
@@ -119,27 +153,30 @@ export function MembersSettingsScreen() {
     </div>
   );
 
-  if (!isLoadingMe && !me && isMeError) {
-    return (
-      <div
-        data-testid="members-settings-screen"
-        className="flex flex-col gap-6"
-      >
-        {header}
-        <p role="alert" className="text-sm text-status-error">
-          {t(I18nKey.MEMBERS$LOAD_FAILED)}
-        </p>
-      </div>
-    );
-  }
-
   if (!isLoadingMe && !me) {
-    return (
-      <div
-        data-testid="members-settings-screen"
-        className="flex flex-col gap-6"
-      >
-        {header}
+    let body: React.ReactNode;
+    if (session.isError) {
+      // The host did not answer: an outage, not "no sign-in" or "signed out".
+      body = (
+        <LoadFailed
+          testId="members-unavailable"
+          onRetry={() => void session.refetch()}
+        />
+      );
+    } else if (session.data?.signInAvailable) {
+      body = (
+        <div
+          data-testid="members-signed-out"
+          className={extensionModuleEmptyStateClassName}
+        >
+          <p className="text-sm text-muted">{t(I18nKey.MEMBERS$SIGNED_OUT)}</p>
+          <a href={SIGN_IN_PATH} className="text-sm text-content-2 underline">
+            {t(I18nKey.MEMBERS$SIGN_IN)}
+          </a>
+        </div>
+      );
+    } else {
+      body = (
         <div
           data-testid="members-not-available"
           className={extensionModuleEmptyStateClassName}
@@ -148,9 +185,24 @@ export function MembersSettingsScreen() {
             {t(I18nKey.MEMBERS$NOT_AVAILABLE)}
           </p>
         </div>
+      );
+    }
+    return (
+      <div
+        data-testid="members-settings-screen"
+        className="flex flex-col gap-6"
+      >
+        {header}
+        {body}
       </div>
     );
   }
+
+  // What the host refused under the current session is not shown, even if
+  // an earlier fetch loaded it; the session is being checked again.
+  const memberRows = isAuthRefusal(members.error) ? undefined : members.data;
+  const pendingInvites =
+    canManage && !isAuthRefusal(invites.error) ? invites.data : undefined;
 
   return (
     <div data-testid="members-settings-screen" className="flex flex-col gap-6">
@@ -170,13 +222,14 @@ export function MembersSettingsScreen() {
         </ul>
       ) : null}
 
-      {members.isError ? (
-        <p role="alert" className="text-sm text-status-error">
-          {t(I18nKey.MEMBERS$LOAD_FAILED)}
-        </p>
+      {members.isError && !isAuthRefusal(members.error) ? (
+        <LoadFailed
+          testId="members-load-failed"
+          onRetry={() => void members.refetch()}
+        />
       ) : null}
 
-      {members.data ? (
+      {memberRows ? (
         <div className={settingsListScrollContainerClassName}>
           <table
             data-testid="members-table"
@@ -210,7 +263,7 @@ export function MembersSettingsScreen() {
               </tr>
             </thead>
             <tbody>
-              {members.data.map((member) => (
+              {memberRows.map((member) => (
                 <MemberListItem
                   key={member.id}
                   member={member}
@@ -233,9 +286,9 @@ export function MembersSettingsScreen() {
       {canManage ? (
         <>
           <InviteForm />
-          {invites.data ? (
+          {pendingInvites ? (
             <InviteList
-              invites={invites.data}
+              invites={pendingInvites}
               onRevoke={(invite) =>
                 setConfirmation({ kind: "revoke-invite", invite })
               }

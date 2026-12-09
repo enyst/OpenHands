@@ -14,6 +14,13 @@ export interface CurrentMember {
   is_guest: boolean;
 }
 
+export interface MemberSession {
+  /** The host has member sign-in (the auth module is on). */
+  signInAvailable: boolean;
+  /** Who is signed in on this browser; null when nobody is. */
+  member: CurrentMember | null;
+}
+
 export interface MemberIdentity {
   provider: IdentityProvider;
   /** GitHub numeric ID or Google sub. */

@@ -23,6 +23,7 @@ import type {
   GitHubUser,
   Invite,
   Member,
+  MemberSession,
   MemberUpdate,
 } from "./members-service.types";
 
@@ -94,38 +95,42 @@ async function request<T>(
 
 const encode = encodeURIComponent;
 
-/**
- * The host's answer when nobody is signed in (401), or a Canvas without the
- * auth module: no such route (404) or its index page instead of JSON (200).
- * Any other failure (a 5xx, a dropped connection) says nothing about member
- * sign-in, so it stays an error and a cached member is kept.
- */
-function isNoMemberAnswer(error: MembersServiceError): boolean {
+/** A refusal on authorization: the session ended (401) or the role no longer allows it (403). */
+export function isAuthRefusal(error: unknown): boolean {
   return (
-    error.status === 401 ||
-    error.status === 404 ||
-    (error.status >= 200 && error.status < 300)
+    error instanceof MembersServiceError &&
+    (error.status === 401 || error.status === 403)
   );
 }
 
 export const membersService = {
   /**
-   * The signed-in member, or null when this Canvas has no member sign-in
-   * (no auth module: key-only or local mode) or nobody is signed in.
+   * Who is signed in to this Canvas host. `signInAvailable` is false on a
+   * Canvas without the auth module (key-only or local mode): `/auth/me` is
+   * missing (404) or answers the index page instead of JSON. A 401 means
+   * the host has member sign-in and nobody is signed in on this browser.
+   * Any other failure (a 5xx, a dropped connection) says nothing about
+   * either, so it stays an error and a cached session is kept.
    */
-  getCurrentMember: async (
-    fetchImpl?: FetchImpl,
-  ): Promise<CurrentMember | null> => {
+  getMemberSession: async (fetchImpl?: FetchImpl): Promise<MemberSession> => {
     try {
       const body = await request<{ member: CurrentMember }>(
         "/me",
         {},
         fetchImpl,
       );
-      return body.member ?? null;
+      return { signInAvailable: true, member: body.member ?? null };
     } catch (error) {
-      if (error instanceof MembersServiceError && isNoMemberAnswer(error)) {
-        return null;
+      if (error instanceof MembersServiceError) {
+        if (error.status === 401) {
+          return { signInAvailable: true, member: null };
+        }
+        if (
+          error.status === 404 ||
+          (error.status >= 200 && error.status < 300)
+        ) {
+          return { signInAvailable: false, member: null };
+        }
       }
       throw error;
     }
