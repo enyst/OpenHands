@@ -101,7 +101,12 @@ control-openhands stop                         # stops only this run; evidence s
 - **Launch variants** that a launcher flag or a deployment sets, not the
   operator's shell: `--mars-web` starts the launcher with `MARS_WEB=1` (the
   ingress hosts the Managed Agents bridge, `/mars/*`, and Add Backend offers
-  Providers; doctor checks `/mars/health`). `--lock-to-cloud <url>` also serves
+  Providers; doctor checks `/mars/health`). Server settings with no flag, such
+  as `DO_OAUTH_CLIENT_ID` for the browser **Sign in with DigitalOcean**
+  ([F25](references/feature-map/F25-backends-and-cloud.md)), go in the run's
+  `private/launcher-env.json` followed by `restart`, as the DigitalOcean
+  stand-in does for `MARS_API_BASE_URL`; put the file back when done.
+  `--lock-to-cloud <url>` also serves
   the build locked to that Cloud host on `ports.lockedCloud` (P+4), because
   only `scripts/static-server.mjs` takes `--lock-to-cloud`; `browser goto
   <lockedCloud.url>/` opens it as a run page, and `stop` ends it with the run.
