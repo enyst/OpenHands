@@ -1,0 +1,84 @@
+/** Wire shapes of the Canvas host's `/auth/*` member routes. */
+
+export type MemberRole = "read" | "write";
+
+export type MemberStatus = "active" | "disabled";
+
+export type IdentityProvider = "github" | "google";
+
+export interface CurrentMember {
+  id: string;
+  display_name: string;
+  avatar_url: string | null;
+  role: MemberRole;
+  is_guest: boolean;
+}
+
+export interface MemberIdentity {
+  provider: IdentityProvider;
+  display_login: string;
+  profile_url: string | null;
+}
+
+export interface Member {
+  id: string;
+  display_name: string;
+  avatar_url: string | null;
+  role: MemberRole;
+  status: MemberStatus;
+  is_guest: boolean;
+  identities: MemberIdentity[];
+  /** Has an unexpired session on some device. */
+  signed_in: boolean;
+  /** ISO time, or null for a member who never signed in. */
+  last_seen: string | null;
+  /** Only in answers to write members. */
+  email?: string | null;
+}
+
+export interface MemberUpdate {
+  role?: MemberRole;
+  status?: MemberStatus;
+}
+
+export interface GitHubUser {
+  /** GitHub's numeric user ID: what an invite stores, since logins change hands. */
+  id: number;
+  login: string;
+  name: string | null;
+  avatar_url: string;
+  html_url: string;
+}
+
+export interface InviteDisplay {
+  login?: string;
+  name?: string | null;
+  avatar_url?: string;
+}
+
+export interface Invite {
+  id: string;
+  role: MemberRole;
+  for_provider: IdentityProvider;
+  /** GitHub numeric ID, or a Google email. */
+  for_subject: string;
+  display: InviteDisplay | null;
+  expires_at: string;
+  created_by: string | null;
+  used_at: string | null;
+}
+
+export type CreateInviteRequest =
+  | {
+      role: MemberRole;
+      for_provider: "github";
+      for_subject: string;
+      display: InviteDisplay;
+    }
+  | { role: MemberRole; for_provider: "google"; for_subject: string };
+
+export interface CreatedInvite {
+  invite: Invite;
+  /** `<origin>/auth/sign-in#invite=<secret>`; returned only here. */
+  url: string;
+}

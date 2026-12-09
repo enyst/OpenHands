@@ -1,6 +1,8 @@
 import { useConfig } from "#/hooks/query/use-config";
+import { useCurrentMember } from "#/hooks/query/use-members";
 import {
   LOCKED_CLOUD_SETTINGS_NAV_PATH,
+  MEMBERS_SETTINGS_PATH,
   OSS_NAV_ITEMS,
   SettingsNavItem,
 } from "#/constants/settings-nav";
@@ -26,6 +28,9 @@ export function useSettingsNavItems(): SettingsNavRenderedItem[] {
   const { data: config } = useConfig();
   const { backend } = useActiveBackend();
   const featureFlags = config?.feature_flags;
+  // Members belong to the Canvas host, not to a backend: listed only when the
+  // host has member sign-in and someone is signed in.
+  const { data: currentMember } = useCurrentMember();
   // Locked-to-Cloud (SaaS / self-hosted OHE) lists only the Application page;
   // the OHE settings shell behind "All Cloud Settings" owns the rest (OHE-3168).
   const isLockedToCloud = getLockedCloudHost() !== null;
@@ -36,7 +41,8 @@ export function useSettingsNavItems(): SettingsNavRenderedItem[] {
       (!isLockedToCloud || item.to === LOCKED_CLOUD_SETTINGS_NAV_PATH) &&
       (backend.kind === "cloud" ||
         !PROFILE_OWNED_SETTINGS_PATHS.has(item.to)) &&
-      (backend.kind === "local" || !LOCAL_ONLY_SETTINGS_PATHS.has(item.to)),
+      (backend.kind === "local" || !LOCAL_ONLY_SETTINGS_PATHS.has(item.to)) &&
+      (!!currentMember || item.to !== MEMBERS_SETTINGS_PATH),
   ).map((item) => {
     const renamedItem =
       item.to === "/settings"

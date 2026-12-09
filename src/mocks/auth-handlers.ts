@@ -30,4 +30,13 @@ export const AUTH_HANDLERS = [
   ),
 
   http.post("*/api/logout", () => HttpResponse.json(null, { status: 200 })),
+
+  // Canvas host member sign-in (`/auth/*`) is off unless a test turns it on:
+  // nobody is signed in, so the Members page stays out of the settings nav.
+  http.get("*/auth/me", () =>
+    HttpResponse.json(
+      { error: { code: "unauthenticated", message: "not signed in" } },
+      { status: 401 },
+    ),
+  ),
 ];

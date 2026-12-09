@@ -1,0 +1,308 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderWithProviders } from "test-utils";
+import MembersSettingsScreen from "#/routes/members-settings";
+import {
+  membersService,
+  MembersServiceError,
+} from "#/api/members-service/members-service.api";
+import type {
+  CurrentMember,
+  Member,
+} from "#/api/members-service/members-service.types";
+import * as ToastHandlers from "#/utils/custom-toast-handlers";
+
+const writer: CurrentMember = {
+  id: "m-ada",
+  display_name: "Ada",
+  avatar_url: null,
+  role: "write",
+  is_guest: false,
+};
+
+const member = (overrides: Partial<Member>): Member => ({
+  id: "m-x",
+  display_name: "X",
+  avatar_url: null,
+  role: "read",
+  status: "active",
+  is_guest: false,
+  identities: [],
+  signed_in: false,
+  last_seen: null,
+  ...overrides,
+});
+
+const ada = member({
+  id: "m-ada",
+  display_name: "Ada",
+  role: "write",
+  signed_in: true,
+  identities: [
+    {
+      provider: "github",
+      display_login: "ada",
+      profile_url: "https://github.com/ada",
+    },
+  ],
+});
+const grace = member({ id: "m-grace", display_name: "Grace", role: "write" });
+const guest = member({
+  id: "m-guest",
+  display_name: "Guest",
+  is_guest: true,
+  signed_in: true,
+});
+
+const rowFor = (name: string) =>
+  screen
+    .getAllByTestId("member-item")
+    .find((row) => within(row).queryByText(name))!;
+
+describe("Members settings", () => {
+  let errorToast: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    errorToast = vi
+      .spyOn(ToastHandlers, "displayErrorToast")
+      .mockImplementation(() => {});
+    vi.spyOn(membersService, "listInvites").mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("lists every member with whether they are signed in", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([
+      ada,
+      grace,
+      guest,
+    ]);
+
+    renderWithProviders(<MembersSettingsScreen />);
+
+    await screen.findByTestId("members-table");
+    expect(
+      within(rowFor("Ada")).getByTestId("member-status"),
+    ).toHaveTextContent("MEMBERS$SIGNED_IN");
+    expect(
+      within(rowFor("Grace")).getByTestId("member-status"),
+    ).toHaveTextContent("MEMBERS$NEVER_SIGNED_IN");
+    expect(within(rowFor("Ada")).getByText("ada")).toHaveAttribute(
+      "href",
+      "https://github.com/ada",
+    );
+    // Guest's access is fixed, and you cannot disable yourself.
+    expect(
+      within(rowFor("MEMBERS$GUEST")).queryByTestId("member-role-select"),
+    ).toBeNull();
+    expect(
+      within(rowFor("Ada")).getByTestId("member-disable-button"),
+    ).toBeDisabled();
+  });
+
+  it("lets a write member change anyone's access, and explains the last-writer refusal", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada, grace]);
+    const update = vi
+      .spyOn(membersService, "updateMember")
+      .mockResolvedValueOnce({ ...grace, role: "read" })
+      .mockRejectedValueOnce(
+        new MembersServiceError("keep one", 409, "last_writer"),
+      );
+    const user = userEvent.setup();
+
+    renderWithProviders(<MembersSettingsScreen />);
+    await screen.findByTestId("members-table");
+
+    await user.selectOptions(
+      within(rowFor("Grace")).getByTestId("member-role-select"),
+      "read",
+    );
+    expect(update).toHaveBeenCalledWith("m-grace", { role: "read" });
+
+    await user.selectOptions(
+      within(rowFor("Ada")).getByTestId("member-role-select"),
+      "read",
+    );
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith("MEMBERS$LAST_WRITER"),
+    );
+  });
+
+  it("disables a member and signs them out everywhere only after confirming", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([
+      ada,
+      { ...grace, signed_in: true },
+    ]);
+    const update = vi
+      .spyOn(membersService, "updateMember")
+      .mockResolvedValue({ ...grace, status: "disabled" });
+    const revoke = vi
+      .spyOn(membersService, "revokeMemberSessions")
+      .mockResolvedValue(undefined);
+    const user = userEvent.setup();
+
+    renderWithProviders(<MembersSettingsScreen />);
+    await screen.findByTestId("members-table");
+
+    await user.click(
+      within(rowFor("Grace")).getByTestId("member-disable-button"),
+    );
+    expect(update).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("confirm-button"));
+    expect(update).toHaveBeenCalledWith("m-grace", { status: "disabled" });
+
+    await user.click(
+      within(rowFor("Grace")).getByTestId("member-sign-out-button"),
+    );
+    await user.click(screen.getByTestId("confirm-button"));
+    expect(revoke).toHaveBeenCalledWith("m-grace");
+  });
+
+  it("invites a GitHub user by login: confirm the person, then hand over the link once", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
+    const lookup = vi
+      .spyOn(membersService, "lookupGitHubUser")
+      .mockResolvedValue({
+        id: 583231,
+        login: "octocat",
+        name: "The Octocat",
+        avatar_url: "https://avatars.example/octocat",
+        html_url: "https://github.com/octocat",
+      });
+    const create = vi.spyOn(membersService, "createInvite").mockResolvedValue({
+      invite: {
+        id: "i1",
+        role: "write",
+        for_provider: "github",
+        for_subject: "583231",
+        display: { login: "octocat" },
+        expires_at: "2026-12-16T00:00:00Z",
+        created_by: "m-ada",
+        used_at: null,
+      },
+      url: "https://canvas.example/auth/sign-in#invite=s3cret",
+    });
+    const user = userEvent.setup();
+
+    renderWithProviders(<MembersSettingsScreen />);
+    await screen.findByTestId("invite-form");
+
+    await user.type(screen.getByTestId("invite-github-login"), "@octocat");
+    await user.click(screen.getByTestId("invite-github-lookup"));
+
+    expect(lookup).toHaveBeenCalledWith("octocat");
+    const person = await screen.findByTestId("invite-github-person");
+    expect(within(person).getByText("The Octocat")).toBeInTheDocument();
+    expect(
+      within(person).getByTestId("invite-github-profile-link"),
+    ).toHaveAttribute("href", "https://github.com/octocat");
+
+    await user.selectOptions(screen.getByTestId("invite-role-select"), "write");
+    await user.click(screen.getByTestId("invite-create-button"));
+
+    // The invite names the numeric ID, which survives a rename.
+    expect(create).toHaveBeenCalledWith({
+      role: "write",
+      for_provider: "github",
+      for_subject: "583231",
+      display: {
+        login: "octocat",
+        name: "The Octocat",
+        avatar_url: "https://avatars.example/octocat",
+      },
+    });
+    expect(await screen.findByTestId("invite-link-url")).toHaveValue(
+      "https://canvas.example/auth/sign-in#invite=s3cret",
+    );
+
+    await user.click(screen.getByTestId("invite-link-done"));
+    expect(screen.queryByTestId("invite-link-url")).toBeNull();
+  });
+
+  it("says so when GitHub has no such account", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
+    vi.spyOn(membersService, "lookupGitHubUser").mockResolvedValue(null);
+    const user = userEvent.setup();
+
+    renderWithProviders(<MembersSettingsScreen />);
+    await user.type(
+      await screen.findByTestId("invite-github-login"),
+      "no-such-person",
+    );
+    await user.click(screen.getByTestId("invite-github-lookup"));
+
+    expect(
+      await screen.findByTestId("invite-github-not-found"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("invite-create-button")).toBeNull();
+  });
+
+  it("lists pending invites and revokes one after confirming", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
+    vi.spyOn(membersService, "listInvites").mockResolvedValue([
+      {
+        id: "i1",
+        role: "read",
+        for_provider: "google",
+        for_subject: "lin@example.com",
+        display: null,
+        expires_at: "2026-12-16T00:00:00Z",
+        created_by: "m-ada",
+        used_at: null,
+      },
+    ]);
+    const revoke = vi
+      .spyOn(membersService, "revokeInvite")
+      .mockResolvedValue(undefined);
+    const user = userEvent.setup();
+
+    renderWithProviders(<MembersSettingsScreen />);
+
+    const invite = await screen.findByTestId("invite-item");
+    expect(within(invite).getByText("lin@example.com")).toBeInTheDocument();
+    await user.click(within(invite).getByTestId("invite-revoke-button"));
+    await user.click(screen.getByTestId("confirm-button"));
+    expect(revoke).toHaveBeenCalledWith("i1");
+  });
+
+  it("shows a read member the list with no controls and no invites", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue({
+      ...writer,
+      id: "m-guest",
+      role: "read",
+      is_guest: true,
+    });
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada, guest]);
+    const listInvites = vi.spyOn(membersService, "listInvites");
+
+    renderWithProviders(<MembersSettingsScreen />);
+
+    await screen.findByTestId("members-table");
+    expect(screen.getByTestId("members-read-only-note")).toBeInTheDocument();
+    expect(screen.queryByTestId("member-role-select")).toBeNull();
+    expect(screen.queryByTestId("member-disable-button")).toBeNull();
+    expect(screen.queryByTestId("invite-form")).toBeNull();
+    expect(listInvites).not.toHaveBeenCalled();
+  });
+
+  it("explains that member sign-in is off on a Canvas without it", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(null);
+    const listMembers = vi.spyOn(membersService, "listMembers");
+
+    renderWithProviders(<MembersSettingsScreen />);
+
+    expect(
+      await screen.findByTestId("members-not-available"),
+    ).toBeInTheDocument();
+    expect(listMembers).not.toHaveBeenCalled();
+  });
+});
