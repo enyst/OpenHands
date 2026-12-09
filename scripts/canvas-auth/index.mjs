@@ -152,6 +152,16 @@ const SOCKET_SWEEP_MS = 10 * 1000;
 // it, because the host sends a fresh token with every workspace request.
 const WORKSPACE_SESSION_PATH = "/api/auth/workspace-session";
 
+/** The path as the agent-server will route it (percent-decoded). */
+function isWorkspaceSessionPath(url) {
+  const raw = String(url ?? "").split("?")[0];
+  try {
+    return decodeURIComponent(raw) === WORKSPACE_SESSION_PATH;
+  } catch {
+    return false;
+  }
+}
+
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const UNSAFE_PATH_CHARS = /[\x00-\x1f\x7f\\]/;
 
@@ -1318,7 +1328,7 @@ export function createCanvasAuth({
       if (!outcome.refused) {
         // No workspace cookie for a member: it would outlive their session.
         // Their workspace requests carry a fresh token instead.
-        if (route === WORKSPACE_SESSION_PATH) {
+        if (isWorkspaceSessionPath(req.url)) {
           send(res, 204, null);
           return true;
         }

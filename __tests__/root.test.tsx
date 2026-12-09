@@ -1102,6 +1102,46 @@ describe("App root agent-server availability guard", () => {
       ]);
     });
 
+    it("asks for a new key, not the member refusal, when another host refuses its key", async () => {
+      publicModeWithoutKey();
+      window.localStorage.setItem(
+        "openhands-backends",
+        JSON.stringify([
+          {
+            id: "elsewhere",
+            name: "Elsewhere",
+            host: "http://elsewhere.test:8000",
+            apiKey: "expired-key",
+            kind: "local",
+          },
+        ]),
+      );
+      window.localStorage.setItem(
+        "openhands-active-backend",
+        JSON.stringify({ backendId: "elsewhere", orgId: null }),
+      );
+      __resetActiveStoreForTests();
+      server.use(
+        http.get("*/auth/me", () =>
+          HttpResponse.json({
+            member: { id: "m1", display_name: "Rosa", role: "write" },
+          }),
+        ),
+        http.get("*/server_info", () =>
+          HttpResponse.json({ detail: "Unauthorized" }, { status: 401 }),
+        ),
+      );
+
+      await renderApp(["/"]);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("api-key-entry-screen")).toBeInTheDocument();
+      });
+      expect(
+        screen.queryByTestId("member-refused-screen"),
+      ).not.toBeInTheDocument();
+    });
+
     it("keeps the API key screen on a host without member sign-in", async () => {
       publicModeWithoutKey();
       server.use(

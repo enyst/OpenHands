@@ -8,6 +8,7 @@ import {
   SEEDED_DEFAULT_BACKEND_ID,
   makeMemberLocalBackend,
 } from "./backend-registry/default-backend";
+import type { Backend } from "./backend-registry/types";
 
 /**
  * Member sign-in on this Canvas host (scripts/canvas-auth, on when the host
@@ -57,26 +58,38 @@ export async function getMemberSignIn(): Promise<MemberSignIn> {
 function registerMemberBackend(): void {
   const backends = getRegisteredBackends();
   const origin = typeof window === "undefined" ? null : window.location.origin;
-  const existing = backends.find(
-    (b) => b.kind === "local" && !b.marsSessionId && b.host === origin,
-  );
-  if (existing) {
-    if (existing.apiKey) {
+  const isThisHost = (b: Backend) =>
+    b.kind === "local" && !b.marsSessionId && b.host === origin;
+  if (backends.some(isThisHost)) {
+    if (backends.some((b) => isThisHost(b) && b.apiKey)) {
       setRegisteredBackends(
-        backends.map((b) => (b === existing ? { ...b, apiKey: "" } : b)),
+        backends.map((b) => (isThisHost(b) ? { ...b, apiKey: "" } : b)),
       );
     }
     return;
   }
-  const id = backends.some((b) => b.id === SEEDED_DEFAULT_BACKEND_ID)
-    ? MEMBER_BACKEND_ID
-    : SEEDED_DEFAULT_BACKEND_ID;
+  const taken = new Set(backends.map((b) => b.id));
+  let id = SEEDED_DEFAULT_BACKEND_ID;
+  for (let n = 1; taken.has(id); n += 1) {
+    id = n === 1 ? MEMBER_BACKEND_ID : `${MEMBER_BACKEND_ID}-${n}`;
+  }
   const backend = makeMemberLocalBackend(id);
   if (!backend) return;
   setRegisteredBackends([...backends, backend]);
   if (backends.length === 0) {
     setActiveSelection({ backendId: backend.id, orgId: null });
   }
+}
+
+/** The active backend is this page's own agent-server, reached keylessly. */
+export function isMemberHostBackend(backend: Backend): boolean {
+  return (
+    typeof window !== "undefined" &&
+    backend.kind === "local" &&
+    !backend.marsSessionId &&
+    !backend.apiKey &&
+    backend.host === window.location.origin
+  );
 }
 
 export function buildMemberSignInRedirect(

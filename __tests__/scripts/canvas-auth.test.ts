@@ -653,6 +653,9 @@ describe("agent-server requests", () => {
     };
 
     const workspaceSession = await engel.post("/api/auth/workspace-session");
+    const encodedWorkspaceSession = await engel.post(
+      "/api/auth/%77orkspace-session",
+    );
     const ownSocket = host.auth.gateAgentServerUpgrade(
       ownRequest as never,
       socket as never,
@@ -663,6 +666,7 @@ describe("agent-server requests", () => {
 
     // Answered by the host: the agent-server never mints a cookie for a member.
     expect(workspaceSession.status).toBe(204);
+    expect(encodedWorkspaceSession.status).toBe(204);
     expect(ownSocket).toBe(false);
     expect(ownRequest.headers.authorization).toMatch(/^Bearer /);
     expect(ownRequest.headers.cookie).toBeUndefined();

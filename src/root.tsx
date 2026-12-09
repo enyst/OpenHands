@@ -33,7 +33,11 @@ import {
   redirectToMainAppLogin,
   shouldUseMainAppCookieAuth,
 } from "#/api/main-app-auth";
-import { getMemberSignIn, redirectToMemberSignIn } from "#/api/member-sign-in";
+import {
+  getMemberSignIn,
+  isMemberHostBackend,
+  redirectToMemberSignIn,
+} from "#/api/member-sign-in";
 import {
   getEffectiveLocalBackend,
   isNoBackend,
@@ -403,6 +407,10 @@ export default function App() {
     memberSignInApplies && memberSignIn.isPending && !memberSignIn.isError;
   const isSignedInMember =
     memberSignInApplies && memberSignIn.data === "member";
+  // Member handling covers this host's own agent-server only; another
+  // backend the member picked keeps its own key and recovery screens.
+  const onMemberHostBackend =
+    isSignedInMember && isMemberHostBackend(active.backend);
   const redirectingToMemberSignIn =
     memberSignInApplies && memberSignIn.data === "signed_out";
   const authMissing =
@@ -489,7 +497,7 @@ export default function App() {
       !redirectingToMemberSignIn &&
       // A member's access is checked before onboarding, which would
       // otherwise offer the key form to a member the agent-server refuses.
-      (!showFirstRunOnboarding || isSignedInMember) &&
+      (!showFirstRunOnboarding || onMemberHostBackend) &&
       !restoringMarsTunnel &&
       mainAppAuthAllowsBackendQueries,
   });
@@ -530,7 +538,7 @@ export default function App() {
   // signed-out member to sign-in. A member the host still knows stays on
   // the error below rather than being offered the shared key.
   const memberRefused =
-    isSignedInMember && isAgentServerAuthError(config.error);
+    onMemberHostBackend && isAgentServerAuthError(config.error);
   React.useEffect(() => {
     if (!memberRefused) return;
     void queryClient.invalidateQueries({
@@ -542,7 +550,7 @@ export default function App() {
   if (
     waitingForMemberSignIn ||
     redirectingToMemberSignIn ||
-    (isSignedInMember && showFirstRunOnboarding && config.isPending)
+    (onMemberHostBackend && showFirstRunOnboarding && config.isPending)
   ) {
     return <AgentServerBootstrapLoading />;
   }
