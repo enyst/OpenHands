@@ -193,6 +193,7 @@ export function bindHostArgs(host) {
  * @param {boolean} [opts.authRequired]
  * @param {boolean} [opts.allowLanSessionKey]
  * @param {(msg: string) => void} [opts.warn]
+ * @param {Record<string, string | undefined>} [opts.env]
  */
 export function applySessionKeyPolicy(opts = {}) {
   const {
@@ -201,7 +202,18 @@ export function applySessionKeyPolicy(opts = {}) {
     authRequired = false,
     allowLanSessionKey = false,
     warn = console.warn,
+    env = process.env,
   } = opts;
+  // With member sign-in (scripts/canvas-auth) the shared key is a write
+  // credential that read members and signed-out visitors must never get, so
+  // no page carries it, on any bind.
+  if (env.OH_CANVAS_AUTH?.trim() === "members") {
+    return {
+      sessionApiKey: null,
+      authRequired: true,
+      strippedSessionKey: Boolean(sessionApiKey),
+    };
+  }
   const loopback = isLoopbackBind(host);
   if (loopback || allowLanSessionKey || !sessionApiKey) {
     return {
