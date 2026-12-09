@@ -158,7 +158,7 @@ test.skipIf(!keyringOnly || process.platform !== "linux")(
   "a keyring-only checkout gets the secret in the keyring, not the environment",
   async () => {
     const run = fakeRun();
-    const { ready, keyring } = await start(run);
+    const { child, ready, exited, keyring } = await start(run);
     const line = await ready;
     assert.equal(line.keyring, "session");
     const saved = readEnv(run);
@@ -173,5 +173,35 @@ test.skipIf(!keyringOnly || process.platform !== "linux")(
       "canvas-auth-google-client-secret",
     ])
       assert.equal(keyring.keyring.read(account), "stand-in-secret");
+
+    // Stopping takes its entries out of the shared keyring again.
+    child.kill("SIGTERM");
+    await exited;
+    assert.equal(
+      keyring.keyring.read("canvas-auth-github-client-secret"),
+      null,
+    );
+  },
+);
+
+test.skipIf(!keyringOnly || process.platform !== "linux")(
+  "a shared keyring that already holds a client secret is left alone",
+  async () => {
+    const { createTestKeyring } = await import(testKeyring.href);
+    const shared = createTestKeyring();
+    shared.keyring.write("canvas-auth-google-client-secret", "real-secret");
+    const run = fakeRun();
+    const result = spawnSync(
+      process.execPath,
+      [FIXTURE, "--run", run, "--keyring", "session"],
+      { encoding: "utf8", env: { ...process.env, ...shared.env } },
+    );
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /will not overwrite/);
+    assert.equal(
+      shared.keyring.read("canvas-auth-google-client-secret"),
+      "real-secret",
+    );
+    assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_GUEST: "0" });
   },
 );

@@ -48,8 +48,9 @@
  * gnome-keyring for the run (data under sign-in-standin/keyring/) and ends
  * both when it stops; it needs `dbus-daemon`, `gnome-keyring-daemon` and
  * `secret-tool` (Debian/Ubuntu: dbus, gnome-keyring, libsecret-tools).
- * `--keyring session` uses the D-Bus session of the calling shell instead
- * and leaves it running. Older checkouts read the secrets from the
+ * `--keyring session` uses the calling session's keyring instead (its D-Bus
+ * Secret Service, or the macOS Keychain): it refuses when that keyring
+ * already holds these entries, and removes its own when it stops. Older checkouts read the secrets from the
  * environment, so they get them there and no keyring.
  *
  * The agent-server trusts the host's member tokens only when it knows the
@@ -154,9 +155,12 @@ export const PEOPLE = {
 export const SEED_MEMBERS = "github:910001:write,github:910002:read";
 
 /** The launcher environment for member sign-in against the stand-in at `base`. */
-export function signInEnv(base, { guest = true, keyringAddress = null } = {}) {
+export function signInEnv(
+  base,
+  { guest = true, keyring = false, keyringAddress = null } = {},
+) {
   // With a keyring the secrets live there only, never in the environment.
-  const secret = keyringAddress ? null : CLIENT_SECRET;
+  const secret = keyring ? null : CLIENT_SECRET;
   return {
     OH_CANVAS_AUTH: "members",
     OH_CANVAS_GITHUB_CLIENT_ID: "qa-github-client",
@@ -246,10 +250,36 @@ function startOwnKeyring(dir) {
   return { address, busPid };
 }
 
+const SECRET_ACCOUNTS = [
+  "canvas-auth-github-client-secret",
+  "canvas-auth-google-client-secret",
+];
+
+/**
+ * The calling session's own keyring, through the checkout's store code. It
+ * may hold a real host's client secrets under the same names, so the fixture
+ * refuses to write over them, and removes its own entries when it stops.
+ */
+async function sessionKeyring(repo) {
+  const { openOsKeychain } = await import(
+    pathToFileURL(join(repo, "scripts", "mars-secret-store.mjs")).href
+  );
+  const store = openOsKeychain({ env: process.env });
+  if (!store)
+    throw new Error("--keyring session found no keyring in this session.");
+  const taken = SECRET_ACCOUNTS.filter((account) => store.read(account));
+  if (taken.length)
+    throw new Error(
+      `This keyring already holds ${taken.join(" and ")}; the stand-in will not overwrite them. Use --keyring own.`,
+    );
+  return store;
+}
+
 /** Store the stand-in client secret with the checkout's own secrets.mjs. */
 function storeClientSecrets(repo, address) {
   const tool = join(repo, "scripts", "canvas-auth", "secrets.mjs");
-  const env = { ...process.env, DBUS_SESSION_BUS_ADDRESS: address };
+  const env = { ...process.env };
+  if (address) env.DBUS_SESSION_BUS_ADDRESS = address;
   for (const name of ["github-client-secret", "google-client-secret"])
     run(process.execPath, [tool, "set", name], { input: CLIENT_SECRET, env });
   return run(process.execPath, [tool, "status"], { env }).trim();
@@ -415,17 +445,24 @@ async function serve(options) {
   let keyring = null;
   if (await readsSecretsFromKeyring(repo)) {
     if (options.keyring === "session") {
-      const address = process.env.DBUS_SESSION_BUS_ADDRESS;
-      if (!address)
+      // The macOS Keychain needs no bus; the Secret Service does.
+      const address = process.env.DBUS_SESSION_BUS_ADDRESS || null;
+      if (!address && process.platform !== "darwin")
         throw new Error(
           "--keyring session needs DBUS_SESSION_BUS_ADDRESS in this shell.",
         );
-      keyring = { mode: "session", address, busPid: null };
+      keyring = {
+        mode: "session",
+        address,
+        busPid: null,
+        store: await sessionKeyring(repo),
+      };
     } else {
       keyring = { mode: "own", ...startOwnKeyring(join(dir, "keyring")) };
     }
     try {
       keyring.status = storeClientSecrets(repo, keyring.address);
+      keyring.stored = keyring.store ? SECRET_ACCOUNTS : [];
     } catch (error) {
       if (keyring.busPid) process.kill(keyring.busPid, "SIGTERM");
       throw error;
@@ -438,6 +475,7 @@ async function serve(options) {
 
   const overrides = signInEnv(standIn.base, {
     guest: options.guest,
+    keyring: Boolean(keyring),
     keyringAddress: keyring?.address ?? null,
   });
   const env = { ...launcherEnv };
@@ -464,6 +502,14 @@ async function serve(options) {
     if (current.OH_CANVAS_AUTH_GITHUB_BASE_URL === `${standIn.base}/github`) {
       applyEnv(current, toRestore);
       writePrivate(envFile, current);
+    }
+    // A shared keyring gets back what it had: nothing (see sessionKeyring).
+    for (const account of keyring?.stored ?? []) {
+      try {
+        keyring.store.remove(account);
+      } catch {
+        // Leave it; the run is ending anyway.
+      }
     }
     if (keyring?.busPid) {
       try {
