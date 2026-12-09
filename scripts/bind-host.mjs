@@ -204,7 +204,7 @@ export function applySessionKeyPolicy(opts = {}) {
     warn = console.warn,
     env = process.env,
   } = opts;
-  // With member sign-in (scripts/canvas-auth) the shared key is a write
+  // With member sign-in (auth/index.mjs) the shared key is a write
   // credential that read members and signed-out visitors must never get, so
   // no page carries it, on any bind.
   if (env.OH_CANVAS_AUTH?.trim() === "members") {

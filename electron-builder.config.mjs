@@ -381,6 +381,9 @@ const config = {
     // servers additionally need RUNTIME_PACKAGES, restored into
     // Resources/app/node_modules by the afterPack hook.
     { from: "../scripts", to: "scripts", filter: ["**/*.mjs", "**/*.cjs"] },
+    // Member sign-in (ingress.mjs and the launchers import ../auth/), with
+    // its page-translations.json.
+    { from: "../auth", to: "auth" },
     // Centralised version / port / path config
     { from: "../config", to: "config" },
     // Pre-built static frontend (npm run build:app output)

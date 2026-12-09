@@ -39,8 +39,8 @@ import {
   DEFAULT_BIND_HOST,
   isForeignLoopbackRequest,
 } from "./bind-host.mjs";
-import { AUTOMATION_PREFIX } from "./canvas-auth/automation-gate.mjs";
-import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "./canvas-auth/index.mjs";
+import { AUTOMATION_PREFIX } from "../auth/automation-gate.mjs";
+import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "../auth/index.mjs";
 import { resolveFeaturePolicy } from "./feature-policy.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {

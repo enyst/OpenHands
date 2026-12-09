@@ -48,9 +48,12 @@ import {
   isLoopbackHostname,
   parseHttpHostHeader,
   parseHttpOriginHeader,
-} from "../bind-host.mjs";
-import { readRequestBody } from "../http-body.mjs";
-import { openOsKeychain, openSecretStore } from "../mars-secret-store.mjs";
+} from "../scripts/bind-host.mjs";
+import { readRequestBody } from "../scripts/http-body.mjs";
+import {
+  openOsKeychain,
+  openSecretStore,
+} from "../scripts/mars-secret-store.mjs";
 import {
   classifyAutomationRequest,
   takesServiceToken,

@@ -28,7 +28,7 @@ import {
 // (dev-with-automation.mjs and tests still import it from here).
 import { buildRuntimeServicesInfo } from "./runtime-services-info.mjs";
 import { fileLog, stripAnsi } from "./logger.mjs";
-import { dropAuthSecrets } from "./canvas-auth/secrets.mjs";
+import { dropAuthSecrets } from "../auth/secrets.mjs";
 
 // ── Centralized config (single source of truth for versions, ports, etc.) ───
 const __dev_safe_dirname = path.dirname(fileURLToPath(import.meta.url));

@@ -5,7 +5,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import { dropAuthSecrets } from "./canvas-auth/secrets.mjs";
+import { dropAuthSecrets } from "../auth/secrets.mjs";
 
 import {
   buildAgentServerCommand,

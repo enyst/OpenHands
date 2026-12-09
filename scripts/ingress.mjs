@@ -30,8 +30,8 @@ import {
   isForeignLoopbackRequest,
   resolveBindHost,
 } from "./bind-host.mjs";
-import { AUTOMATION_PREFIX } from "./canvas-auth/automation-gate.mjs";
-import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "./canvas-auth/index.mjs";
+import { AUTOMATION_PREFIX } from "../auth/automation-gate.mjs";
+import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "../auth/index.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {
   createProxyHandlers,
@@ -182,7 +182,7 @@ export function startIngress(config) {
   const route = createRouter(config.routes, config.defaultBackend);
   const proxy = createProxyHandlers({ label: `ingress:${config.port}` });
   const uninstallDiagnostics = proxy.installDiagnostics();
-  // Member sign-in (OH_CANVAS_AUTH=members); see scripts/canvas-auth/index.mjs.
+  // Member sign-in (OH_CANVAS_AUTH=members); see auth/index.mjs.
   // Mounted before the bridge: it takes the sign-in secrets out of this
   // process's environment before anything runs a tool.
   const auth = mountCanvasAuth({ host, port: config.port });
