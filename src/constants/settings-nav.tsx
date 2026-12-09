@@ -6,6 +6,7 @@ import {
   Sparkles,
   Route as RouteIcon,
   Shield,
+  Users,
 } from "lucide-react";
 import KeyIcon from "#/icons/key.svg?react";
 import MemoryIcon from "#/icons/memory_icon.svg?react";
@@ -19,6 +20,8 @@ export interface SettingsNavItem {
   /** Short grey subline under the page title (`settings.tsx`). */
   subtitle: string;
 }
+
+export const MEMBERS_SETTINGS_PATH = "/settings/members";
 
 export const OSS_NAV_ITEMS: SettingsNavItem[] = [
   {
@@ -82,6 +85,14 @@ export const OSS_NAV_ITEMS: SettingsNavItem[] = [
     to: "/settings/secrets",
     text: "SETTINGS$NAV_SECRETS",
     subtitle: "SETTINGS$PAGE_SECRETS_SUBLINE",
+  },
+  {
+    // People who can sign in to this Canvas host. Listed only when the host
+    // has member sign-in and someone is signed in (useSettingsNavItems).
+    icon: <Users className="size-4" strokeWidth={2} aria-hidden />,
+    to: MEMBERS_SETTINGS_PATH,
+    text: "SETTINGS$NAV_MEMBERS",
+    subtitle: "SETTINGS$PAGE_MEMBERS_SUBLINE",
   },
   {
     // Experimental features the user turns on or off, listed by the agent server.

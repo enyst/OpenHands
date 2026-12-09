@@ -17,6 +17,7 @@ import {
   Sparkles,
   Wrench,
   Zap,
+  Users,
 } from "lucide-react";
 import { I18nKey } from "#/i18n/declaration";
 import {
@@ -26,7 +27,10 @@ import {
 } from "#/manifests/automation-interface";
 import { getLockedCloudHost } from "#/api/agent-server-config";
 import type { BackendKind } from "#/api/backend-registry/types";
-import { LOCKED_CLOUD_SETTINGS_NAV_PATH } from "#/constants/settings-nav";
+import {
+  LOCKED_CLOUD_SETTINGS_NAV_PATH,
+  MEMBERS_SETTINGS_PATH,
+} from "#/constants/settings-nav";
 import { isApplePlatform } from "#/utils/utils";
 import {
   turnIntoProjectLabel,
@@ -50,6 +54,7 @@ export const COMMAND_MENU_ROUTE = {
   runtimeSettings: "/settings/runtime",
   appSettings: "/settings/app",
   secretsSettings: "/settings/secrets",
+  membersSettings: MEMBERS_SETTINGS_PATH,
   experimentalSettings: "/settings/experimental",
 } as const;
 
@@ -69,6 +74,7 @@ export type CommandMenuItemId =
   | "runtime-settings"
   | "app-settings"
   | "secrets-settings"
+  | "members-settings"
   | "experimental-settings"
   | "toggle-sidebar"
   | "turn-into-project";
@@ -129,10 +135,13 @@ export const createCommandMenuItems = ({
   backendKind,
   includeDesktopSidebarToggle,
   turnIntoProject,
+  hasMemberSignIn = false,
 }: {
   toggleSidebar: () => void;
   backendKind: BackendKind;
   includeDesktopSidebarToggle: boolean;
+  /** Someone is signed in as a member of this Canvas host (Members page). */
+  hasMemberSignIn?: boolean;
   /** The open conversation's Turn into project command, while Projects is on. */
   turnIntoProject?: TurnIntoProjectCommand;
 }): CommandMenuItemDefinition[] => {
@@ -280,6 +289,15 @@ export const createCommandMenuItems = ({
       to: COMMAND_MENU_ROUTE.secretsSettings,
     },
     {
+      id: "members-settings",
+      group: "settings",
+      titleKey: I18nKey.SETTINGS$NAV_MEMBERS,
+      descriptionKey: I18nKey.SETTINGS$PAGE_MEMBERS_SUBLINE,
+      keywordsKey: I18nKey.COMMAND_MENU$MEMBERS_SETTINGS_KEYWORDS,
+      icon: <Users size={ICON_SIZE} />,
+      to: COMMAND_MENU_ROUTE.membersSettings,
+    },
+    {
       id: "experimental-settings",
       group: "settings",
       titleKey: I18nKey.SETTINGS$NAV_EXPERIMENTAL,
@@ -318,6 +336,8 @@ export const createCommandMenuItems = ({
       (isCloud || item.to !== COMMAND_MENU_ROUTE.condenserSettings) &&
       // Experimental features live on a local agent server.
       (!isCloud || item.to !== COMMAND_MENU_ROUTE.experimentalSettings) &&
+      // Members belong to the Canvas host and need member sign-in.
+      (hasMemberSignIn || item.to !== COMMAND_MENU_ROUTE.membersSettings) &&
       (!isLockedToCloud ||
         item.group !== "settings" ||
         item.to === COMMAND_MENU_ROUTE.settings ||

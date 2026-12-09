@@ -28,6 +28,14 @@ vi.mock("#/contexts/active-backend-context", () => ({
   useActiveBackend: () => useActiveBackendMock(),
 }));
 
+const useCurrentMemberMock = vi.fn<
+  () => { data: { id: string; role: "read" | "write" } | null | undefined }
+>(() => ({ data: null }));
+
+vi.mock("#/hooks/query/use-members", () => ({
+  useCurrentMember: () => useCurrentMemberMock(),
+}));
+
 const useIntelligentUiMock = vi.fn(() => false);
 
 vi.mock("#/hooks/query/use-model-roles", () => ({
@@ -67,6 +75,7 @@ describe("useSettingsNavItems", () => {
       orgId: null,
     });
     useActiveAgentProfileMock.mockReturnValue({ activeProfile: null });
+    useCurrentMemberMock.mockReturnValue({ data: null });
   });
 
   afterEach(() => {
@@ -101,11 +110,13 @@ describe("useSettingsNavItems", () => {
     // OSS item is present except Experimental (experimental features live on a local
     // agent server); the `/settings` LLM-Profiles rename stays local-only, so
     // on cloud every other item is passed through unchanged. Model roles,
-    // like Experimental, live on a local agent server.
+    // like Experimental, live on a local agent server; Members is listed
+    // only with a signed-in member (nobody here).
     expect(result.current).toEqual(
       OSS_NAV_ITEMS.filter(
         (item) =>
           item.to !== "/settings/experimental" &&
+          item.to !== "/settings/members" &&
           item.to !== "/settings/model-roles",
       ).map((item) => ({ type: "item", item })),
     );
@@ -240,5 +251,21 @@ describe("useSettingsNavItems", () => {
       .filter((item) => item.type === "item")
       .map((item) => (item.type === "item" ? item.item.to : null));
     expect(paths).toEqual(["/settings/app"]);
+  });
+
+  it("lists the Members page only when someone is signed in as a member", () => {
+    // Arrange — a key-only or local Canvas has no member sign-in.
+    useConfigMock.mockReturnValue({ data: createConfig() });
+    const paths = () =>
+      renderHook(() => useSettingsNavItems())
+        .result.current.filter((item) => item.type === "item")
+        .map((item) => (item.type === "item" ? item.item.to : null));
+
+    // Assert
+    expect(paths()).not.toContain("/settings/members");
+
+    // A read member sees the page too (the list without controls).
+    useCurrentMemberMock.mockReturnValue({ data: { id: "m1", role: "read" } });
+    expect(paths()).toContain("/settings/members");
   });
 });

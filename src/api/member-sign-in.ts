@@ -9,6 +9,8 @@ import {
   makeMemberLocalBackend,
 } from "./backend-registry/default-backend";
 import type { Backend } from "./backend-registry/types";
+import { membersService } from "./members-service/members-service.api";
+import type { MemberSession } from "./members-service/members-service.types";
 
 /**
  * Member sign-in on this Canvas host (scripts/canvas-auth, on when the host
@@ -17,10 +19,9 @@ import type { Backend } from "./backend-registry/types";
  * the agent-server and sends a short-lived token in its place, so the page
  * needs no API key: none is typed, stored or sent.
  *
- * Same-origin calls to the host's `/auth` routes, like the Members page's.
+ * Asks the host through the Members page's service (`/auth/me`).
  */
 
-export const MEMBER_ME_PATH = "/auth/me";
 export const MEMBER_SIGN_IN_PATH = "/auth/sign-in";
 
 /**
@@ -31,19 +32,15 @@ export const MEMBER_SIGN_IN_PATH = "/auth/sign-in";
 export type MemberSignIn = "member" | "signed_out" | "unavailable";
 
 export async function getMemberSignIn(): Promise<MemberSignIn> {
-  const response = await fetch(MEMBER_ME_PATH, {
-    headers: { Accept: "application/json" },
-    credentials: "same-origin",
-  });
-  if (response.status === 401) return "signed_out";
-  if (!response.ok) return "unavailable";
-  let body: { member?: unknown } | null = null;
+  let session: MemberSession;
   try {
-    body = (await response.json()) as { member?: unknown } | null;
+    session = await membersService.getMemberSession();
   } catch {
-    // Without the auth module the path falls through to the app's HTML.
+    // The host's answer says nothing either way: keep the key screen.
+    return "unavailable";
   }
-  if (!body || typeof body !== "object" || !body.member) return "unavailable";
+  if (!session.signInAvailable) return "unavailable";
+  if (!session.member) return "signed_out";
   registerMemberBackend();
   return "member";
 }
