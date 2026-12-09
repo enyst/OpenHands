@@ -49912,5 +49912,23 @@
     "uk": "Відкликати запрошення для {{who}}? Посилання перестане працювати.",
     "ca": "Vols revocar la invitació per a {{who}}? L'enllaç deixarà de funcionar.",
     "id": "Cabut undangan untuk {{who}}? Tautannya tidak akan berfungsi lagi."
+  },
+  "COMMAND_MENU$MEMBERS_SETTINGS_KEYWORDS": {
+    "en": "members people users invite access roles sign in",
+    "ja": "members people users invite access メンバー 招待 アクセス",
+    "zh-CN": "members people users invite access roles sign in",
+    "zh-TW": "members people users invite access roles sign in",
+    "ko-KR": "members people users invite access roles sign in",
+    "no": "members people users invite access roles sign in",
+    "it": "members people users invite access roles sign in",
+    "pt": "members people users invite access roles sign in",
+    "es": "members people users invite access roles sign in",
+    "ar": "members people users invite access roles sign in",
+    "fr": "members people users invite access roles sign in",
+    "tr": "members people users invite access üyeler davet erişim",
+    "de": "members people users invite access roles sign in",
+    "uk": "members people users invite access roles sign in",
+    "ca": "members people users invite access roles sign in",
+    "id": "anggota pengguna undang akses members invite"
   }
 }
