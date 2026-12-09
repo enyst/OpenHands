@@ -34,9 +34,30 @@ function fakeRun() {
 const readEnv = (run) =>
   JSON.parse(readFileSync(join(run, "private", "launcher-env.json"), "utf8"));
 
-function start(run, extra = []) {
-  const child = spawn(process.execPath, [FIXTURE, "--run", run, ...extra], {
+const { readsSecretsFromKeyring } = await import("./sign-in-standin.mjs");
+const keyringOnly = await readsSecretsFromKeyring(REPO);
+const testKeyring = new URL(
+  "../../../../../__tests__/scripts/test-keyring.mjs",
+  import.meta.url,
+);
+
+/**
+ * Start the fixture. On a keyring-only checkout it gets the product tests'
+ * test keyring (a stand-in secret-tool on PATH), never a real one.
+ */
+async function start(run, extra = []) {
+  let keyring = null;
+  let env = process.env;
+  const args = [FIXTURE, "--run", run, ...extra];
+  if (keyringOnly) {
+    const { createTestKeyring } = await import(testKeyring.href);
+    keyring = createTestKeyring();
+    env = { ...process.env, ...keyring.env };
+    args.push("--keyring", "session");
+  }
+  const child = spawn(process.execPath, args, {
     stdio: ["ignore", "pipe", "pipe"],
+    env,
   });
   const exited = new Promise((resolve) => child.on("exit", resolve));
   cleanups.push(async () => {
@@ -51,12 +72,12 @@ function start(run, extra = []) {
     });
     child.on("exit", (code) => reject(new Error(`exited ${code}`)));
   });
-  return { child, ready, exited };
+  return { child, ready, exited, keyring };
 }
 
 test("turns member sign-in on for the run and restores the environment on exit", async () => {
   const run = fakeRun();
-  const { child, ready, exited } = start(run);
+  const { child, ready, exited } = await start(run);
   const line = await ready;
   assert.equal(line.ok, true);
 
@@ -88,7 +109,7 @@ test("turns member sign-in on for the run and restores the environment on exit",
 
 test("--no-guest leaves guest off and an unknown person is refused", async () => {
   const run = fakeRun();
-  const { ready } = start(run, ["--no-guest"]);
+  const { ready } = await start(run, ["--no-guest"]);
   await ready;
   assert.equal(readEnv(run).OH_CANVAS_GUEST, undefined);
   const chosen = spawnSync(
@@ -115,7 +136,7 @@ test("trust puts the host's published key into the run and stop restores it", as
     join(run, "run.json"),
     JSON.stringify({ repo: REPO, baseUrl: base }),
   );
-  const { child, ready, exited } = start(run);
+  const { child, ready, exited } = await start(run);
   await ready;
 
   // Asynchronously: the stand-in host answers from this same process.
@@ -133,49 +154,24 @@ test("trust puts the host's published key into the run and stop restores it", as
   assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_GUEST: "0" });
 });
 
-const testKeyring = new URL(
-  "../../../../../__tests__/scripts/test-keyring.mjs",
-  import.meta.url,
-);
-const { readsSecretsFromKeyring } = await import("./sign-in-standin.mjs");
-const keyringOnly = await readsSecretsFromKeyring(REPO);
-
 test.skipIf(!keyringOnly || process.platform !== "linux")(
   "a keyring-only checkout gets the secret in the keyring, not the environment",
   async () => {
-    const { createTestKeyring } = await import(testKeyring.href);
-    const { keyring, env } = createTestKeyring();
     const run = fakeRun();
-    const child = spawn(
-      process.execPath,
-      [FIXTURE, "--run", run, "--keyring", "session"],
-      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } },
-    );
-    const exited = new Promise((resolve) => child.on("exit", resolve));
-    cleanups.push(async () => {
-      child.kill("SIGTERM");
-      await exited;
-    });
-    const line = await new Promise((resolve, reject) => {
-      let out = "";
-      child.stdout.on("data", (chunk) => {
-        out += chunk;
-        if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]));
-      });
-      child.on("exit", (code) => reject(new Error(`exited ${code}`)));
-    });
+    const { ready, keyring } = await start(run);
+    const line = await ready;
     assert.equal(line.keyring, "session");
     const saved = readEnv(run);
-    assert.equal(saved.DBUS_SESSION_BUS_ADDRESS, env.DBUS_SESSION_BUS_ADDRESS);
+    assert.equal(
+      saved.DBUS_SESSION_BUS_ADDRESS,
+      keyring.env.DBUS_SESSION_BUS_ADDRESS,
+    );
     assert.equal(saved.OH_CANVAS_GITHUB_CLIENT_SECRET, undefined);
     assert.equal(saved.OH_CANVAS_GOOGLE_CLIENT_SECRET, undefined);
-    assert.equal(
-      keyring.read("canvas-auth-github-client-secret"),
-      "stand-in-secret",
-    );
-    assert.equal(
-      keyring.read("canvas-auth-google-client-secret"),
-      "stand-in-secret",
-    );
+    for (const account of [
+      "canvas-auth-github-client-secret",
+      "canvas-auth-google-client-secret",
+    ])
+      assert.equal(keyring.keyring.read(account), "stand-in-secret");
   },
 );
