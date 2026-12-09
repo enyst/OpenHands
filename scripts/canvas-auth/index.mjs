@@ -80,6 +80,11 @@ import { openWriteLog } from "./write-log.mjs";
 
 export const AUTH_PREFIX = "/auth";
 export const CSRF_HEADER = "x-oh-auth";
+/**
+ * The route every launcher points at the agent-server. The hosts attach a
+ * member's agent-server token only to requests bound for that same upstream.
+ */
+export const AGENT_SERVER_ROUTE = "/api";
 const SIGN_IN_PATH = `${AUTH_PREFIX}/sign-in`;
 const ATTEMPT_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 1000;
@@ -549,7 +554,8 @@ export function createCanvasAuth({
   /** Close every member socket whose session ended or whose role changed. */
   function sweepMemberSockets() {
     for (const entry of memberSockets) {
-      const resolved = store.resolveSession(entry.secret);
+      // A check, not use: an idle open socket must not keep its session alive.
+      const resolved = store.resolveSession(entry.secret, { touch: false });
       if (!resolved || resolved.member.role !== entry.role) {
         memberSockets.delete(entry);
         entry.socket.destroy();

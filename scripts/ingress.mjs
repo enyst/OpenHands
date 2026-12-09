@@ -31,7 +31,7 @@ import {
   resolveBindHost,
 } from "./bind-host.mjs";
 import { AUTOMATION_PREFIX } from "./canvas-auth/automation-gate.mjs";
-import { mountCanvasAuth } from "./canvas-auth/index.mjs";
+import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "./canvas-auth/index.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {
   createProxyHandlers,
@@ -189,6 +189,9 @@ export function startIngress(config) {
   // Member sign-in (OH_CANVAS_AUTH=members); see scripts/canvas-auth/index.mjs.
   const auth = mountCanvasAuth({ host, port: config.port });
   const prefixedRoute = createRouter(config.routes);
+  // Only the agent-server gets a member's token: other routed upstreams (the
+  // editor on its own port, custom routes) get the request without it.
+  const agentServerBackend = prefixedRoute(AGENT_SERVER_ROUTE);
 
   const noReferrerPrefixes = config.noReferrerPrefixes ?? [];
 
@@ -230,7 +233,12 @@ export function startIngress(config) {
 
     if (auth && matchesPathPrefix(url, AUTOMATION_PREFIX)) {
       if (auth.gateAutomation(req, res)) return;
-    } else if (auth && prefixedRoute(url) && auth.gateAgentServer(req, res)) {
+    } else if (
+      auth &&
+      backend === agentServerBackend &&
+      prefixedRoute(url) &&
+      auth.gateAgentServer(req, res)
+    ) {
       // Other backend routes (not pages): a member's session became a token,
       // or the request was refused.
       return;
@@ -262,6 +270,7 @@ export function startIngress(config) {
     }
     if (
       auth &&
+      backend === agentServerBackend &&
       prefixedRoute(req.url ?? "/") &&
       auth.gateAgentServerUpgrade(req, socket)
     ) {

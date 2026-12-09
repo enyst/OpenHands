@@ -22,6 +22,7 @@ import {
   safeReturnPath,
 } from "../../scripts/canvas-auth/index.mjs";
 import { withoutAuthSecrets } from "../../scripts/canvas-auth/secrets.mjs";
+import { openMemberStore } from "../../scripts/canvas-auth/store.mjs";
 import { createMemoryStore } from "../../scripts/mars-secret-store.mjs";
 import { server as mswServer } from "#/mocks/node";
 import {
@@ -1129,5 +1130,30 @@ describe("configuration", () => {
       publicOrigin: "https://openhands.liberty-labs.org",
       secure: true,
     });
+  });
+});
+
+describe("member store sessions", () => {
+  it("slides a session on use, but not on a check that is not use", () => {
+    let t = Date.UTC(2026, 11, 9);
+    const store = openMemberStore({
+      dir: mkdtempSync(join(tmpdir(), "canvas-auth-store-")),
+      now: () => t,
+    });
+    const [id] = store.seed([
+      { provider: "github", subject: "6080905", role: "write" },
+    ]);
+    const { secret, expiresAt } = store.createSession(id);
+
+    t += 60 * 60 * 1000;
+    // The host's socket sweep: still valid, and nothing moves.
+    expect(store.resolveSession(secret, { touch: false })?.session).toEqual({
+      id: expect.any(String),
+      expiresAt,
+    });
+    expect(store.resolveSession(secret)?.session.expiresAt).toBeGreaterThan(
+      expiresAt,
+    );
+    store.close();
   });
 });

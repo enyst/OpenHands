@@ -548,9 +548,10 @@ export function openMemberStore({ dir, file, now = Date.now }) {
      * The session and member a cookie secret stands for, or null. A session
      * ends when it expires, is revoked, or its member is disabled or changes
      * role (generation). Use slides the expiry forward, up to the absolute
-     * limit.
+     * limit; `touch: false` only checks, for the host's own sweeps, which
+     * are not use.
      */
-    resolveSession(secret) {
+    resolveSession(secret, { touch = true } = {}) {
       if (
         typeof secret !== "string" ||
         secret.length < 20 ||
@@ -573,7 +574,7 @@ export function openMemberStore({ dir, file, now = Date.now }) {
         return null;
       }
       let expiresAt = session.expires_at;
-      if (t - session.last_seen >= TOUCH_INTERVAL_MS) {
+      if (touch && t - session.last_seen >= TOUCH_INTERVAL_MS) {
         if (session.sliding) {
           expiresAt = Math.min(
             t + SESSION_IDLE_MS,

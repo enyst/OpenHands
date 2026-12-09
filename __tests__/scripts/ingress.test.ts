@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { server as mswServer } from "#/mocks/node";
 
 beforeAll(() => mswServer.close());
@@ -978,19 +978,55 @@ describe("ingress with member sign-in", () => {
   let upstream: Server;
   let ingressProcess: ChildProcess;
   let ingressPort: number;
-  const seen: { url: string; cookie: string | undefined }[] = [];
+  const seen: {
+    url: string;
+    cookie: string | undefined;
+    authorization?: string;
+  }[] = [];
+  let editor: Server;
 
   beforeAll(async () => {
     upstream = createServer((req, res) => {
-      seen.push({ url: req.url!, cookie: req.headers.cookie });
+      seen.push({
+        url: req.url!,
+        cookie: req.headers.cookie,
+        ...(req.headers.authorization
+          ? { authorization: req.headers.authorization }
+          : {}),
+      });
       res.writeHead(200, { "Content-Type": "text/plain" });
       res.end("ok");
     });
     upstream.on("upgrade", (req, socket) => {
-      seen.push({ url: req.url!, cookie: req.headers.cookie });
+      seen.push({
+        url: req.url!,
+        cookie: req.headers.cookie,
+        ...(req.headers.authorization
+          ? { authorization: req.headers.authorization }
+          : {}),
+      });
       socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
     });
     const upstreamPort = await listenOnLoopback(upstream);
+    // The editor: another upstream, on its own port, like the launcher's.
+    editor = createServer((req, res) => {
+      seen.push({
+        url: req.url!,
+        cookie: req.headers.cookie,
+        authorization: req.headers.authorization,
+      });
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("editor");
+    });
+    editor.on("upgrade", (req, socket) => {
+      seen.push({
+        url: req.url!,
+        cookie: req.headers.cookie,
+        authorization: req.headers.authorization,
+      });
+      socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    });
+    const editorPort = await listenOnLoopback(editor);
     ingressPort = await getFreePort();
     ingressProcess = spawn(
       process.execPath,
@@ -1000,6 +1036,8 @@ describe("ingress with member sign-in", () => {
         ingressPort.toString(),
         "--route",
         `/api=${originForPort(upstreamPort)}`,
+        "--route",
+        `/vscode=${originForPort(editorPort)}`,
         "--default",
         originForPort(upstreamPort),
       ],
@@ -1023,7 +1061,30 @@ describe("ingress with member sign-in", () => {
   afterAll(async () => {
     await stopChild(ingressProcess);
     await closeServer(upstream);
+    await closeServer(editor);
   });
+
+  function upgrade(url: string, headers: string): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const sock = netConnect({ host: loopbackHost, port: ingressPort }, () => {
+        sock.write(
+          `GET ${url} HTTP/1.1\r\n` +
+            `Host: ${loopbackHost}:${ingressPort}\r\n` +
+            headers +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Sec-WebSocket-Version: 13\r\n" +
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        );
+      });
+      // The upstream refuses the upgrade; its answer is all this needs.
+      sock.once("data", () => {
+        sock.destroy();
+        resolve();
+      });
+      sock.on("error", () => resolve());
+    });
+  }
 
   it("forwards no request, page or socket, with the member session cookie", async () => {
     const cookie = "oh_session=member-session; theme=dark";
@@ -1059,6 +1120,39 @@ describe("ingress with member sign-in", () => {
       { url: "/api/conversations", cookie: "theme=dark" },
       { url: "/assets/app.js", cookie: "theme=dark" },
       { url: "/api/sockets/events", cookie: "theme=dark" },
+    ]);
+  });
+  it("gives a member's token to the agent-server only, not to other upstreams", async () => {
+    const origin = originForPort(ingressPort);
+    const signIn = await fetch(`${origin}/auth/guest`, {
+      method: "POST",
+      headers: { Origin: origin, "X-OH-Auth": "1" },
+      redirect: "manual",
+    });
+    const session = signIn.headers.getSetCookie()[0].split(";")[0];
+    seen.length = 0;
+
+    // The ingress is under test here, not an agent-server API call.
+    // eslint-disable-next-line local/no-direct-agent-server-fetch
+    await fetch(`${origin}/api/conversations`, {
+      headers: { Cookie: session },
+    });
+    await fetch(`${origin}/vscode/`, { headers: { Cookie: session } });
+    const socketHeaders = `Cookie: ${session}\r\nOrigin: ${origin}\r\n`;
+    await upgrade("/api/sockets/events", socketHeaders);
+    await upgrade("/vscode/socket", socketHeaders);
+
+    expect(seen).toEqual([
+      expect.objectContaining({
+        url: "/api/conversations",
+        authorization: expect.stringMatching(/^Bearer /),
+      }),
+      { url: "/vscode/", cookie: undefined, authorization: undefined },
+      expect.objectContaining({
+        url: "/api/sockets/events",
+        authorization: expect.stringMatching(/^Bearer /),
+      }),
+      { url: "/vscode/socket", cookie: undefined, authorization: undefined },
     ]);
   });
 });

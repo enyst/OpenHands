@@ -40,7 +40,7 @@ import {
   isForeignLoopbackRequest,
 } from "./bind-host.mjs";
 import { AUTOMATION_PREFIX } from "./canvas-auth/automation-gate.mjs";
-import { mountCanvasAuth } from "./canvas-auth/index.mjs";
+import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "./canvas-auth/index.mjs";
 import { resolveFeaturePolicy } from "./feature-policy.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {
@@ -157,7 +157,7 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
         break;
       case "--vscode-base-path": {
         const prefix = argv[++i];
-        if (!prefix || !prefix.startsWith("/")) {
+        if (!prefix?.startsWith("/")) {
           throw new Error(
             `--vscode-base-path value must start with '/': ${prefix ?? "(empty)"}`,
           );
@@ -177,7 +177,7 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
         break;
       case "--reject-prefix": {
         const prefix = argv[++i];
-        if (!prefix || !prefix.startsWith("/")) {
+        if (!prefix?.startsWith("/")) {
           throw new Error(
             `--reject-prefix value must start with '/': ${prefix ?? "(empty)"}`,
           );
@@ -187,7 +187,7 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
       }
       case "--no-referrer-prefix": {
         const prefix = argv[++i];
-        if (!prefix || !prefix.startsWith("/")) {
+        if (!prefix?.startsWith("/")) {
           throw new Error(
             `--no-referrer-prefix value must start with '/': ${prefix ?? "(empty)"}`,
           );
@@ -705,6 +705,9 @@ async function handleStatic(
 export function startStaticServer(config) {
   const host = config.host || DEFAULT_BIND_HOST;
   const route = createRouter(config.routes);
+  // Only the agent-server gets a member's token: other routed upstreams (the
+  // editor on its own port, custom routes) get the request without it.
+  const agentServerBackend = route(AGENT_SERVER_ROUTE);
   const proxy = createProxyHandlers({ label: `static:${config.port}` });
   const dirAbs = resolve(config.dir);
   const policy = applySessionKeyPolicy({
@@ -763,7 +766,10 @@ export function startStaticServer(config) {
     if (backend) {
       if (auth && matchesPathPrefix(url, AUTOMATION_PREFIX)) {
         if (auth.gateAutomation(req, res)) return;
-      } else if (auth?.gateAgentServer(req, res)) {
+      } else if (
+        backend === agentServerBackend &&
+        auth?.gateAgentServer(req, res)
+      ) {
         // A member's session became a token, or the request was refused.
         return;
       }
@@ -819,7 +825,12 @@ export function startStaticServer(config) {
     }
     const backend = route(req.url ?? "/");
     if (backend) {
-      if (auth?.gateAgentServerUpgrade(req, socket)) return;
+      if (
+        backend === agentServerBackend &&
+        auth?.gateAgentServerUpgrade(req, socket)
+      ) {
+        return;
+      }
       auth?.stripSessionCookie(req);
       proxy.proxyWebSocket(req, socket, head, backend);
       return;
