@@ -35,6 +35,7 @@ export default [
       route("runtime", "routes/runtime-settings.tsx"),
       route("app", "routes/app-settings.tsx"),
       route("experimental", "routes/experimental-settings.tsx"),
+      route("model-roles", "routes/model-roles-settings.tsx"),
       route("secrets", "routes/secrets-settings.tsx"),
       route("members", "routes/members-settings.tsx"),
     ]),
