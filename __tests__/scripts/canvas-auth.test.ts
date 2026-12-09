@@ -967,34 +967,39 @@ describe("provider secrets", () => {
     });
   });
 
-  it("stores a secret with the setup command only where a keyring is, and says what to fix otherwise", () => {
-    const script = join(process.cwd(), "scripts/canvas-auth/secrets.mjs");
-    const run = (env: Record<string, string | undefined>, args: string[]) =>
-      spawnSync(process.execPath, [script, ...args], {
-        input: "a-client-secret",
-        encoding: "utf8",
-        env: { ...process.env, ...env },
-      });
-    const testKeyring = createTestKeyring();
+  // The subprocess finds the test keyring through PATH, which only the Linux
+  // Secret Service path honours; macOS would reach the developer's Keychain.
+  it.runIf(process.platform === "linux")(
+    "stores a secret with the setup command only where a keyring is, and says what to fix otherwise",
+    () => {
+      const script = join(process.cwd(), "scripts/canvas-auth/secrets.mjs");
+      const run = (env: Record<string, string | undefined>, args: string[]) =>
+        spawnSync(process.execPath, [script, ...args], {
+          input: "a-client-secret",
+          encoding: "utf8",
+          env: { ...process.env, ...env },
+        });
+      const testKeyring = createTestKeyring();
 
-    const noSession = run({ DBUS_SESSION_BUS_ADDRESS: "" }, [
-      "set",
-      "github-client-secret",
-    ]);
-    const stored = run(testKeyring.env, ["set", "github-client-secret"]);
-    const status = run(testKeyring.env, ["status"]);
+      const noSession = run({ DBUS_SESSION_BUS_ADDRESS: "" }, [
+        "set",
+        "github-client-secret",
+      ]);
+      const stored = run(testKeyring.env, ["set", "github-client-secret"]);
+      const status = run(testKeyring.env, ["status"]);
 
-    expect(noSession.status).toBe(1);
-    expect(noSession.stderr).toMatch(/No keyring: there is no D-Bus session/);
-    expect(stored.status).toBe(0);
-    expect(testKeyring.keyring.read("canvas-auth-github-client-secret")).toBe(
-      "a-client-secret",
-    );
-    expect(status.stdout).toMatch(/github-client-secret .*: stored/);
-    expect(status.stdout).toMatch(
-      /google-client-secret .*: no canvas-auth-google-client-secret entry/,
-    );
-  });
+      expect(noSession.status).toBe(1);
+      expect(noSession.stderr).toMatch(/No keyring: there is no D-Bus session/);
+      expect(stored.status).toBe(0);
+      expect(testKeyring.keyring.read("canvas-auth-github-client-secret")).toBe(
+        "a-client-secret",
+      );
+      expect(status.stdout).toMatch(/github-client-secret .*: stored/);
+      expect(status.stdout).toMatch(
+        /google-client-secret .*: no canvas-auth-google-client-secret entry/,
+      );
+    },
+  );
 });
 
 describe("configuration", () => {

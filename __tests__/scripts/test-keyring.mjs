@@ -7,7 +7,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -44,21 +44,29 @@ export function createTestKeyring() {
   const bin = path.join(dir, "bin");
   const tool = path.join(bin, "secret-tool");
   const file = path.join(dir, "entries.json");
-  execFileSync("mkdir", ["-p", bin]);
+  mkdirSync(bin, { recursive: true });
   writeFileSync(tool, SECRET_TOOL);
   chmodSync(tool, 0o755);
   const env = { TEST_KEYRING_FILE: file };
   const run = (command, args, { input } = {}) =>
-    execFileSync(command === "secret-tool" ? tool : command, args, {
-      input,
-      encoding: "utf8",
-      env: { ...process.env, ...env },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    // Through node, not the shebang, so this works on every platform.
+    execFileSync(
+      command === "secret-tool" ? process.execPath : command,
+      command === "secret-tool" ? [tool, ...args] : args,
+      {
+        input,
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
   return {
     /** The store the host reads, as the real Secret Service code drives it. */
     keyring: createSecretServiceStore({ run }),
-    /** Environment for a spawned process to find this keyring. */
+    /**
+     * Environment for a spawned process to find this keyring through PATH:
+     * Linux only, where the host looks the Secret Service tool up by name.
+     */
     env: {
       ...env,
       DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/test-keyring",
