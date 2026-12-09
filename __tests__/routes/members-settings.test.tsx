@@ -485,4 +485,39 @@ describe("Members settings", () => {
     expect(screen.queryByTestId("member-role-select")).toBeNull();
     expect(screen.queryByTestId("invite-form")).toBeNull();
   });
+
+  it("keeps writer data hidden when the list is refused and the session check then fails", async () => {
+    const session = vi
+      .spyOn(membersService, "getMemberSession")
+      .mockResolvedValue(signedIn(writer));
+    const list = vi
+      .spyOn(membersService, "listMembers")
+      .mockResolvedValue([{ ...grace, email: "grace@example.com" }]);
+    const client = renderWithClient();
+    await screen.findByText("grace@example.com");
+    expect(screen.getByTestId("invite-form")).toBeVisible();
+
+    // Refused, and the recheck of /auth/me does not answer: the cached
+    // write session is not enough to show anything again.
+    list.mockRejectedValue(new MembersServiceError("No.", 401, ""));
+    session.mockRejectedValue(new MembersServiceError("down", 503, ""));
+    await act(() =>
+      client.refetchQueries({ queryKey: MEMBERS_QUERY_KEYS.list }),
+    );
+
+    expect(await screen.findByTestId("members-unavailable")).toBeVisible();
+    expect(screen.queryByText("grace@example.com")).toBeNull();
+    expect(screen.queryByTestId("member-role-select")).toBeNull();
+    expect(screen.queryByTestId("invite-form")).toBeNull();
+    expect(screen.queryByTestId("pending-invites")).toBeNull();
+
+    // When the check answers again with the same member, the list is read
+    // again and shown.
+    list.mockResolvedValue([{ ...grace, email: "grace@example.com" }]);
+    session.mockResolvedValue(signedIn(writer));
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "BUTTON$RETRY" }));
+    expect(await screen.findByText("grace@example.com")).toBeVisible();
+  });
 });

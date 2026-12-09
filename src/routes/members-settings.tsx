@@ -80,7 +80,8 @@ type PendingConfirmation =
  *
  * When the host refuses a read (the session ended, or the role was lowered
  * elsewhere), the page hides what it loaded under the old session at once
- * and asks who is signed in again (useMembers).
+ * and asks who is signed in again (useMembers). It shows member data again
+ * only once that check answers; if the check fails, it offers Retry.
  */
 export function MembersSettingsScreen() {
   const { t } = useTranslation("openhands");
@@ -153,6 +154,24 @@ export function MembersSettingsScreen() {
     </div>
   );
 
+  // The host refused a read under this session (signed out elsewhere, or
+  // the role lowered). Until /auth/me answers again, nothing loaded under
+  // the old session is shown: not the rows, not invites, not controls.
+  const refused =
+    isAuthRefusal(members.error) || (canManage && isAuthRefusal(invites.error));
+  // Once the session check answers, read the list and invites again under
+  // the session it reports (one retry per answer, so a lasting refusal
+  // cannot loop).
+  const sessionAnsweredAt = session.dataUpdatedAt;
+  const refetchMembers = members.refetch;
+  const refetchInvites = invites.refetch;
+  React.useEffect(() => {
+    if (!refused || !me) return;
+    void refetchMembers();
+    if (me.role === "write") void refetchInvites();
+    // Runs on each new session answer only.
+  }, [sessionAnsweredAt]);
+
   if (!isLoadingMe && !me) {
     let body: React.ReactNode;
     if (session.isError) {
@@ -198,11 +217,31 @@ export function MembersSettingsScreen() {
     );
   }
 
-  // What the host refused under the current session is not shown, even if
-  // an earlier fetch loaded it; the session is being checked again.
-  const memberRows = isAuthRefusal(members.error) ? undefined : members.data;
-  const pendingInvites =
-    canManage && !isAuthRefusal(invites.error) ? invites.data : undefined;
+  // A session check that fails leaves an old answer in the cache; on this
+  // page that is not enough to show writer data, so it shows Retry instead.
+  if (refused || session.isError) {
+    return (
+      <div
+        data-testid="members-settings-screen"
+        className="flex flex-col gap-6"
+      >
+        {header}
+        {session.isError ? (
+          <LoadFailed
+            testId="members-unavailable"
+            onRetry={() => void session.refetch()}
+          />
+        ) : (
+          <p data-testid="members-rechecking" className="text-sm text-muted">
+            {t(I18nKey.MEMBERS$RECHECKING)}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const memberRows = members.data;
+  const pendingInvites = canManage ? invites.data : undefined;
 
   return (
     <div data-testid="members-settings-screen" className="flex flex-col gap-6">
@@ -222,7 +261,7 @@ export function MembersSettingsScreen() {
         </ul>
       ) : null}
 
-      {members.isError && !isAuthRefusal(members.error) ? (
+      {members.isError ? (
         <LoadFailed
           testId="members-load-failed"
           onRetry={() => void members.refetch()}

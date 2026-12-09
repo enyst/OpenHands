@@ -49930,5 +49930,23 @@
     "uk": "Увійти",
     "ca": "Inicia la sessió",
     "id": "Masuk"
+  },
+  "MEMBERS$RECHECKING": {
+    "en": "Checking your sign-in…",
+    "ja": "サインイン状態を確認しています…",
+    "zh-CN": "正在检查您的登录状态…",
+    "zh-TW": "正在檢查您的登入狀態…",
+    "ko-KR": "로그인 상태를 확인하는 중…",
+    "no": "Sjekker innloggingen din …",
+    "it": "Verifica dell'accesso in corso…",
+    "pt": "Verificando seu login…",
+    "es": "Comprobando tu sesión…",
+    "ar": "جارٍ التحقق من تسجيل دخولك…",
+    "fr": "Vérification de votre connexion…",
+    "tr": "Oturumunuz kontrol ediliyor…",
+    "de": "Ihre Anmeldung wird geprüft …",
+    "uk": "Перевіряємо ваш вхід…",
+    "ca": "S'està comprovant la sessió…",
+    "id": "Memeriksa status masuk Anda…"
   }
 }
