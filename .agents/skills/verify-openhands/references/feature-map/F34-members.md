@@ -39,7 +39,7 @@ Source: `src/routes/members-settings.tsx`, `src/components/features/settings/mem
 
 Preconditions:
 
-- F33's preconditions: a run of your own with the sign-in stand-in started, `control-openhands restart`, and `SI` set. Sign in as `qa-writer` in the browser and pass the API-key screen as in `F33.seeded-sign-in`, then `control-openhands browser goto /settings/members` and `control-openhands browser wait 'testid=members-table'`.
+- F33's preconditions: a run of your own with the sign-in stand-in started, `control-openhands restart`, and `SI` set. Run F33's agent-server trust step too. Sign in as `qa-writer` in the browser as in `F33.seeded-sign-in` (no key needed), then `control-openhands browser goto /settings/members` and `control-openhands browser wait 'testid=members-table'`.
 - Rows are selected by name: `R='testid=member-item >> has-text=QA Reader'`, `W='testid=member-item >> has-text=QA Writer'`. `qa-reader` shows as `github:910002` until it first signs in.
 - Confirmations are the shared dialog: `testid=confirmation-modal`, `testid=confirm-button`.
 - Desktop viewport unless stated.
@@ -61,6 +61,7 @@ Preconditions:
 
 ## Gotchas
 
+- Read members and Guest reach this page only when the agent-server accepts their read tokens (enyst/openhands-agent-server#9). Before that the whole app is the refusal screen for them (`F33.member-refused`), so `F34.read-view` and `F34.guest-view` need a run on that agent-server.
 - Changing access ends that member's sessions, including your own: lowering your own access (possible while another write member exists) signs you out.
 - `members-rechecking` (`Checking your sign-in…`) shows only for the moment between a refused read and the session check; `members-unavailable` and `members-load-failed` (`Couldn't load members.` with Retry) need the host to fail `/auth/me` or `/auth/members` while the page stays loaded, which a run cannot do without fault injection (stopping the host stops the page). Not mapped live.
 - The page checks the session every 30 s; a change made elsewhere shows after at most one check, or at once after `browser reload`.

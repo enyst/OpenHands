@@ -262,10 +262,10 @@ How to write and prove new entries: [../mapping.md](../mapping.md).
 | F30 | [Experimental features and reactions](F30-experimental-features.md) | Experimental settings page, flag switches, notice; agent and user emoji reactions, picker placement; Intelligent interface (Helper setup, Model roles, board summaries, suggested replies) | `/settings/experimental`, settings navigation, command menu, `/settings/model-roles`; reactions under messages | LLM; local backend (Cloud hides it) | 10 |
 | F31 | [Factories](F31-factories.md) | Factories list and factory pages, create and rename, the dashboard limited to one factory, moving an automation out of a factory, the experimental switch | sidebar **Factories**, `/factories`, `/factories/<id>`, an automation's actions menu | local backend with Agent Server 1.63.1 or newer and an automation service with factories; Cloud and Enterprise flag and member view: blocked | 14 |
 | F32 | [Projects (default view)](F32-projects.md) | flag gate, projects in the sidebar, New project with a server-started coordinator, board grouped by what needs you, Resolve/Reopen, membership, files (preview, download, delete), attach to a message, badge and compact headers | rail Projects (New project), sidebar Projects section and its +, `/projects/<id>`, project badge | `projects` experimental flag; Agent Server with #6602 (73513fdee+); real LLM for coordinator branches | 16 |
-| F33 | [Member sign-in](F33-member-sign-in.md) | host sign-in page and gate, seeded and refused sign-in, invite redemption, guest, sign-out and sessions, access tokens, write guard, automation role gate | any page with `OH_CANVAS_AUTH=members`; `/auth/sign-in`; invite links | `fixtures/sign-in-standin.mjs` (GitHub/Google stand-in); real providers blocked | 10 |
+| F33 | [Member sign-in](F33-member-sign-in.md) | host sign-in page and gate, seeded and refused sign-in, keyless members, agent-server token swap, origin rule, member sockets, refusal screen, keyring-only secrets, invite redemption, guest, sign-out and sessions, access tokens, write guard, automation role gate | any page with `OH_CANVAS_AUTH=members`; `/auth/sign-in`; invite links | `fixtures/sign-in-standin.mjs` (GitHub/Google stand-in, run keyring, agent-server trust); real providers blocked | 16 |
 | F34 | [Members](F34-members.md) | member list, access changes, last write member, disable/enable, sign out everywhere, GitHub and Google invites, pending invites, read and guest views, session lost elsewhere, key-only Canvas | Settings → **Members**, command menu, `/settings/members` | F33's stand-in run; signed-in member | 14 |
 
-34 families, 974 sub-features. `control-openhands map ids` lists every ID with its file.
+34 families, 980 sub-features. `control-openhands map ids` lists every ID with its file.
 
 ### Neighbouring families
 
@@ -278,7 +278,7 @@ Several pages are shared. Each behavior has one owner; the others reference its 
 - Factories: the Factories pages, the experimental switch for them and Change factory are F31; the dashboard a factory page shows is F21's, limited to the factory.
 - Customize: MCP F17, skills F18, plugins F19, apps F20; the hub and its navigation are in F17.
 - Backends: adding and switching backends is F25; launcher flags that create them are F26.
-- Member sign-in: the host's sign-in page, sessions, tokens and the automation gate are F33; the Members settings page, and the invites it makes, are F34 (redeeming an invite is F33). The API-key screen a member still passes is F01.
+- Member sign-in: the host's sign-in page, sessions, tokens and the automation gate are F33; the Members settings page, and the invites it makes, are F34 (redeeming an invite is F33). Members pass no API-key screen (F33.keyless-member); the API-key screen itself is F01.
 
 ## Not mapped
 

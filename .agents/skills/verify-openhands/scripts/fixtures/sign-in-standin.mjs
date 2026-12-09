@@ -9,7 +9,7 @@
  * single-use codes.
  *
  *   node .agents/skills/verify-openhands/scripts/fixtures/sign-in-standin.mjs \
- *     --run "$OH_VERIFY_RUN" [--seconds 1800] [--no-guest]
+ *     --run "$OH_VERIFY_RUN" [--seconds 1800] [--no-guest] [--keyring own|session]
  *
  * It turns member sign-in on in the run's saved launcher environment
  * (OH_CANVAS_AUTH=members, both providers pointed at itself, the seeded QA
@@ -38,10 +38,39 @@
  * prints the host's answer to GET /auth/me for that session (`status` 200 or
  * 401). Neither prints the cookie.
  *
+ * Client secrets. A checkout whose host reads the GitHub and Google client
+ * secrets only from the OS keyring (scripts/canvas-auth/secrets.mjs exports
+ * PROVIDER_SECRETS; enyst/openhands-experimental#11) gets the stand-in secret
+ * stored there with that same `secrets.mjs set`, and the run's launcher
+ * environment gets the keyring's DBUS_SESSION_BUS_ADDRESS (a saved value,
+ * which `control-openhands restart` keeps). By default (`--keyring own`,
+ * Linux) the fixture starts a private D-Bus session with an unlocked
+ * gnome-keyring for the run (data under sign-in-standin/keyring/) and ends
+ * both when it stops; it needs `dbus-daemon`, `gnome-keyring-daemon` and
+ * `secret-tool` (Debian/Ubuntu: dbus, gnome-keyring, libsecret-tools).
+ * `--keyring session` uses the calling session's keyring instead (its D-Bus
+ * Secret Service, or the macOS Keychain): it refuses when that keyring
+ * already holds these entries, and removes its own when it stops. Older checkouts read the secrets from the
+ * environment, so they get them there and no keyring.
+ *
+ * The agent-server trusts the host's member tokens only when it knows the
+ * host's public key. After `control-openhands restart`:
+ *
+ *   node .../sign-in-standin.mjs trust --run "$OH_VERIFY_RUN"
+ *
+ * reads the host's /auth/jwks.json and puts its key into the launcher
+ * environment (OH_AUTH_PUBLIC_KEYS_0_KID, _PUBLIC_KEY, _ISSUER and _AUDIENCE
+ * agent-server); one more `control-openhands restart` applies it. It needs an
+ * agent-server that accepts tokens (enyst/openhands-agent-server, e.g.
+ * `control-openhands launch --new --sdk-path <checkout>`).
+ *
  * `<run>/private/sign-in-standin/` holds standin.json (port, PID, deadline,
- * previous env) and the second-device cookies. Stop with SIGTERM.
+ * previous env, keyring) and the second-device cookies. Stop with SIGTERM;
+ * every value the fixture or `trust` put into the launcher environment is
+ * restored.
  */
 
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -126,13 +155,19 @@ export const PEOPLE = {
 export const SEED_MEMBERS = "github:910001:write,github:910002:read";
 
 /** The launcher environment for member sign-in against the stand-in at `base`. */
-export function signInEnv(base, { guest = true } = {}) {
+export function signInEnv(
+  base,
+  { guest = true, keyring = false, keyringAddress = null } = {},
+) {
+  // With a keyring the secrets live there only, never in the environment.
+  const secret = keyring ? null : CLIENT_SECRET;
   return {
     OH_CANVAS_AUTH: "members",
     OH_CANVAS_GITHUB_CLIENT_ID: "qa-github-client",
-    OH_CANVAS_GITHUB_CLIENT_SECRET: CLIENT_SECRET,
+    OH_CANVAS_GITHUB_CLIENT_SECRET: secret,
     OH_CANVAS_GOOGLE_CLIENT_ID: "qa-google-client",
-    OH_CANVAS_GOOGLE_CLIENT_SECRET: CLIENT_SECRET,
+    OH_CANVAS_GOOGLE_CLIENT_SECRET: secret,
+    ...(keyringAddress ? { DBUS_SESSION_BUS_ADDRESS: keyringAddress } : {}),
     OH_CANVAS_AUTH_GITHUB_BASE_URL: `${base}/github`,
     OH_CANVAS_AUTH_GOOGLE_BASE_URL: `${base}/google`,
     OH_CANVAS_SEED_MEMBERS: SEED_MEMBERS,
@@ -153,6 +188,101 @@ export function applyEnv(env, overrides) {
     else env[name] = value;
   }
   return previous;
+}
+
+/** Whether this checkout's host reads provider secrets only from a keyring. */
+export async function readsSecretsFromKeyring(repo) {
+  const file = join(repo, "scripts", "canvas-auth", "secrets.mjs");
+  if (!existsSync(file)) return false;
+  const secrets = await import(pathToFileURL(file).href);
+  return "PROVIDER_SECRETS" in secrets;
+}
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  if (result.error?.code === "ENOENT")
+    throw new Error(
+      `${command} is not installed (Debian/Ubuntu: apt install dbus gnome-keyring libsecret-tools).`,
+    );
+  if (result.status !== 0)
+    throw new Error(
+      `${command} failed: ${(result.stderr || result.stdout || "").trim()}`,
+    );
+  return result.stdout;
+}
+
+/**
+ * A private D-Bus session with an unlocked gnome-keyring whose data lives in
+ * `dir`, so the same keyring (and the host's signing key in it) comes back
+ * when the fixture starts again for this run.
+ */
+function startOwnKeyring(dir) {
+  if (process.platform !== "linux")
+    throw new Error(
+      "--keyring own needs Linux; use --keyring session with your own keyring.",
+    );
+  mkdirSync(join(dir, "data"), { recursive: true, mode: 0o700 });
+  const [address, pid] = run("dbus-daemon", [
+    "--session",
+    "--fork",
+    "--print-address=1",
+    "--print-pid=1",
+  ])
+    .trim()
+    .split("\n");
+  const busPid = Number(pid);
+  try {
+    run("gnome-keyring-daemon", ["--unlock", "--components=secrets"], {
+      // The keyring password only guards the throwaway data under `dir`.
+      input: "sign-in-standin",
+      env: {
+        PATH: process.env.PATH,
+        HOME: dir,
+        XDG_DATA_HOME: join(dir, "data"),
+        DBUS_SESSION_BUS_ADDRESS: address,
+      },
+    });
+  } catch (error) {
+    process.kill(busPid, "SIGTERM");
+    throw error;
+  }
+  // gnome-keyring ends with its bus.
+  return { address, busPid };
+}
+
+const SECRET_ACCOUNTS = [
+  "canvas-auth-github-client-secret",
+  "canvas-auth-google-client-secret",
+];
+
+/**
+ * The calling session's own keyring, through the checkout's store code. It
+ * may hold a real host's client secrets under the same names, so the fixture
+ * refuses to write over them, and removes its own entries when it stops.
+ */
+async function sessionKeyring(repo) {
+  const { openOsKeychain } = await import(
+    pathToFileURL(join(repo, "scripts", "mars-secret-store.mjs")).href
+  );
+  const store = openOsKeychain({ env: process.env });
+  if (!store)
+    throw new Error("--keyring session found no keyring in this session.");
+  const taken = SECRET_ACCOUNTS.filter((account) => store.read(account));
+  if (taken.length)
+    throw new Error(
+      `This keyring already holds ${taken.join(" and ")}; the stand-in will not overwrite them. Use --keyring own.`,
+    );
+  return store;
+}
+
+/** Store the stand-in client secret with the checkout's own secrets.mjs. */
+function storeClientSecrets(repo, address) {
+  const tool = join(repo, "scripts", "canvas-auth", "secrets.mjs");
+  const env = { ...process.env };
+  if (address) env.DBUS_SESSION_BUS_ADDRESS = address;
+  for (const name of ["github-client-secret", "google-client-secret"])
+    run(process.execPath, [tool, "set", name], { input: CLIENT_SECRET, env });
+  return run(process.execPath, [tool, "status"], { env }).trim();
 }
 
 function repoRootOf(run) {
@@ -257,6 +387,49 @@ async function me(options, person) {
   );
 }
 
+/**
+ * Make the run's agent-server trust the host's member tokens: put the key
+ * the host publishes now into the launcher environment.
+ */
+async function trust(options) {
+  const file = join(options.run, "private", "sign-in-standin", "standin.json");
+  if (!existsSync(file))
+    throw new Error("No stand-in for this run: start it first (--run DIR).");
+  const metadata = readJson(file);
+  if (metadata.stoppedAt)
+    throw new Error(`The stand-in stopped at ${metadata.stoppedAt}.`);
+  const base = runBase(options.run);
+  const res = await fetch(`${base}/auth/jwks.json`);
+  if (!res.ok)
+    throw new Error(
+      `${base}/auth/jwks.json answered ${res.status}: restart the run with the stand-in first.`,
+    );
+  const [key] = (await res.json()).keys ?? [];
+  if (!key?.kid) throw new Error("The host publishes no signing key.");
+  const envFile = join(options.run, "private", "launcher-env.json");
+  const env = readJson(envFile);
+  const replaced = applyEnv(env, {
+    OH_AUTH_PUBLIC_KEYS_0_KID: key.kid,
+    OH_AUTH_PUBLIC_KEYS_0_PUBLIC_KEY: JSON.stringify(key),
+    OH_AUTH_PUBLIC_KEYS_0_ISSUER: base,
+    OH_AUTH_PUBLIC_KEYS_0_AUDIENCE: "agent-server",
+  });
+  // The first value seen before the stand-in is what its stop restores.
+  writePrivate(file, {
+    ...metadata,
+    previous: { ...replaced, ...metadata.previous },
+  });
+  writePrivate(envFile, env);
+  console.log(
+    JSON.stringify({
+      ok: true,
+      kid: key.kid,
+      changed: replaced.OH_AUTH_PUBLIC_KEYS_0_KID !== key.kid,
+      next: "control-openhands restart",
+    }),
+  );
+}
+
 async function serve(options) {
   const dir = join(options.run, "private", "sign-in-standin");
   mkdirSync(dir, { recursive: true });
@@ -269,12 +442,42 @@ async function serve(options) {
       join(repo, "__tests__", "scripts", "canvas-auth-stand-in.mjs"),
     ).href
   );
+  let keyring = null;
+  if (await readsSecretsFromKeyring(repo)) {
+    if (options.keyring === "session") {
+      // The macOS Keychain needs no bus; the Secret Service does.
+      const address = process.env.DBUS_SESSION_BUS_ADDRESS || null;
+      if (!address && process.platform !== "darwin")
+        throw new Error(
+          "--keyring session needs DBUS_SESSION_BUS_ADDRESS in this shell.",
+        );
+      keyring = {
+        mode: "session",
+        address,
+        busPid: null,
+        store: await sessionKeyring(repo),
+      };
+    } else {
+      keyring = { mode: "own", ...startOwnKeyring(join(dir, "keyring")) };
+    }
+    try {
+      keyring.status = storeClientSecrets(repo, keyring.address);
+      keyring.stored = keyring.store ? SECRET_ACCOUNTS : [];
+    } catch (error) {
+      if (keyring.busPid) process.kill(keyring.busPid, "SIGTERM");
+      throw error;
+    }
+  }
   const standIn = await startProviderStandIn({ port: 0 });
   // Every GitHub person can be looked up by login, invited or not.
   for (const { provider, user } of Object.values(PEOPLE))
     if (provider === "github") standIn.addGitHubUser(user);
 
-  const overrides = signInEnv(standIn.base, { guest: options.guest });
+  const overrides = signInEnv(standIn.base, {
+    guest: options.guest,
+    keyring: Boolean(keyring),
+    keyringAddress: keyring?.address ?? null,
+  });
   const env = { ...launcherEnv };
   const previous = applyEnv(env, overrides);
   const metadata = {
@@ -283,21 +486,41 @@ async function serve(options) {
     deadline: Math.floor(Date.now() / 1000) + options.seconds,
     clientSecret: CLIENT_SECRET,
     people: Object.keys(PEOPLE),
+    keyring: keyring && { mode: keyring.mode, busPid: keyring.busPid },
     previous,
   };
+  const metadataFile = join(dir, "standin.json");
 
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
+    // `trust` may have added to the values to restore since the start.
+    const { previous: toRestore = previous } = readJson(metadataFile);
     // Put the run back, unless someone pointed it elsewhere meanwhile.
     const current = readJson(envFile);
     if (current.OH_CANVAS_AUTH_GITHUB_BASE_URL === `${standIn.base}/github`) {
-      applyEnv(current, previous);
+      applyEnv(current, toRestore);
       writePrivate(envFile, current);
     }
-    writePrivate(join(dir, "standin.json"), {
+    // A shared keyring gets back what it had: nothing (see sessionKeyring).
+    for (const account of keyring?.stored ?? []) {
+      try {
+        keyring.store.remove(account);
+      } catch {
+        // Leave it; the run is ending anyway.
+      }
+    }
+    if (keyring?.busPid) {
+      try {
+        process.kill(keyring.busPid, "SIGTERM");
+      } catch {
+        // Already gone.
+      }
+    }
+    writePrivate(metadataFile, {
       ...metadata,
+      previous: toRestore,
       stoppedAt: new Date().toISOString(),
     });
     await Promise.race([
@@ -311,14 +534,15 @@ async function serve(options) {
   setTimeout(stop, options.seconds * 1000).unref();
 
   writePrivate(envFile, env);
-  writePrivate(join(dir, "standin.json"), metadata);
+  writePrivate(metadataFile, metadata);
   console.log(
     JSON.stringify({
       ok: true,
       baseUrl: standIn.base,
       seconds: options.seconds,
       guest: options.guest,
-      next: "control-openhands restart, then choose a person with `sign-in-standin.mjs as --run DIR <person>` before each sign-in",
+      keyring: keyring ? keyring.mode : "environment",
+      next: "control-openhands restart, `sign-in-standin.mjs trust --run DIR` and restart again for agent-server access, then choose a person with `sign-in-standin.mjs as --run DIR <person>` before each sign-in",
     }),
   );
 }
@@ -330,16 +554,20 @@ function readOptions() {
       run: { type: "string", default: process.env.OH_VERIFY_RUN },
       seconds: { type: "string", default: "1800" },
       "no-guest": { type: "boolean", default: false },
+      keyring: { type: "string", default: "own" },
     },
   });
   if (!values.run) throw new Error("--run <run directory> is required");
   const seconds = Number(values.seconds);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SECONDS)
     throw new Error(`--seconds must be within 1..${MAX_SECONDS}`);
+  if (!["own", "session"].includes(values.keyring))
+    throw new Error("--keyring must be own or session");
   return {
     run: values.run,
     seconds,
     guest: !values["no-guest"],
+    keyring: values.keyring,
     positionals,
   };
 }
@@ -347,6 +575,7 @@ function readOptions() {
 async function main() {
   const options = readOptions();
   const [command, person] = options.positionals;
+  if (command === "trust") return trust(options);
   const commands = { as: choose, session, me };
   if (command in commands) {
     if (!person) throw new Error(`${command} needs a person`);
