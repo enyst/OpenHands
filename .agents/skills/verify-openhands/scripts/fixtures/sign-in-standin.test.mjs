@@ -99,3 +99,83 @@ test("--no-guest leaves guest off and an unknown person is refused", async () =>
   assert.equal(chosen.status, 1);
   assert.match(chosen.stderr, /Unknown person qa-nobody/);
 });
+
+test("trust puts the host's published key into the run and stop restores it", async () => {
+  const { createServer } = await import("node:http");
+  const key = { kty: "EC", crv: "P-384", kid: "qa-kid", x: "x", y: "y" };
+  const host = createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ keys: [key] }));
+  });
+  await new Promise((done) => host.listen(0, "127.0.0.1", done));
+  cleanups.push(() => new Promise((done) => host.close(done)));
+  const base = `http://127.0.0.1:${host.address().port}`;
+  const run = fakeRun();
+  writeFileSync(
+    join(run, "run.json"),
+    JSON.stringify({ repo: REPO, baseUrl: base }),
+  );
+  const { child, ready, exited } = start(run);
+  await ready;
+
+  // Asynchronously: the stand-in host answers from this same process.
+  const { promisify } = await import("node:util");
+  const { execFile } = await import("node:child_process");
+  await promisify(execFile)(process.execPath, [FIXTURE, "trust", "--run", run]);
+  const env = readEnv(run);
+  assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_KID, "qa-kid");
+  assert.deepEqual(JSON.parse(env.OH_AUTH_PUBLIC_KEYS_0_PUBLIC_KEY), key);
+  assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_ISSUER, base);
+  assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_AUDIENCE, "agent-server");
+
+  child.kill("SIGTERM");
+  await exited;
+  assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_GUEST: "0" });
+});
+
+const testKeyring = new URL(
+  "../../../../../__tests__/scripts/test-keyring.mjs",
+  import.meta.url,
+);
+const { readsSecretsFromKeyring } = await import("./sign-in-standin.mjs");
+const keyringOnly = await readsSecretsFromKeyring(REPO);
+
+test.skipIf(!keyringOnly || process.platform !== "linux")(
+  "a keyring-only checkout gets the secret in the keyring, not the environment",
+  async () => {
+    const { createTestKeyring } = await import(testKeyring.href);
+    const { keyring, env } = createTestKeyring();
+    const run = fakeRun();
+    const child = spawn(
+      process.execPath,
+      [FIXTURE, "--run", run, "--keyring", "session"],
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } },
+    );
+    const exited = new Promise((resolve) => child.on("exit", resolve));
+    cleanups.push(async () => {
+      child.kill("SIGTERM");
+      await exited;
+    });
+    const line = await new Promise((resolve, reject) => {
+      let out = "";
+      child.stdout.on("data", (chunk) => {
+        out += chunk;
+        if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]));
+      });
+      child.on("exit", (code) => reject(new Error(`exited ${code}`)));
+    });
+    assert.equal(line.keyring, "session");
+    const saved = readEnv(run);
+    assert.equal(saved.DBUS_SESSION_BUS_ADDRESS, env.DBUS_SESSION_BUS_ADDRESS);
+    assert.equal(saved.OH_CANVAS_GITHUB_CLIENT_SECRET, undefined);
+    assert.equal(saved.OH_CANVAS_GOOGLE_CLIENT_SECRET, undefined);
+    assert.equal(
+      keyring.read("canvas-auth-github-client-secret"),
+      "stand-in-secret",
+    );
+    assert.equal(
+      keyring.read("canvas-auth-google-client-secret"),
+      "stand-in-secret",
+    );
+  },
+);
