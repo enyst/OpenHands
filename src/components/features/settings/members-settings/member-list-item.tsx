@@ -110,7 +110,7 @@ export function MemberListItem({
               ) : null}
             </div>
             <div className="flex min-w-0 gap-2 text-xs text-muted">
-              {member.identities.map((identity) =>
+              {(member.identities ?? []).map((identity) =>
                 identity.profile_url ? (
                   <a
                     key={`${identity.provider}:${identity.display_login}`}
@@ -167,9 +167,11 @@ export function MemberListItem({
         )}
       </td>
 
-      <td className={settingsListTableCellClassName}>
-        <MemberStatus member={member} />
-      </td>
+      {canManage ? (
+        <td className={settingsListTableCellClassName}>
+          <MemberStatus member={member} />
+        </td>
+      ) : null}
 
       {canManage ? (
         <td className={settingsListTableCellClassName}>

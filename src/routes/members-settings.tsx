@@ -46,7 +46,8 @@ type PendingConfirmation =
  * Members of this Canvas: everyone who can sign in, their access, and
  * whether they are signed in now. Write members also change access, disable
  * people, sign them out everywhere, and invite new people. Read members (and
- * Guest) see the list only. There are no owners: any write member can manage
+ * Guest) see who is in and with which access, nothing more: the host sends
+ * them no sign-in state, logins or emails. There are no owners: any write member can manage
  * any member, including other write members.
  */
 export function MembersSettingsScreen() {
@@ -187,9 +188,11 @@ export function MembersSettingsScreen() {
                 <th className={settingsListTableHeaderCellClassName}>
                   {t(I18nKey.MEMBERS$COLUMN_ROLE)}
                 </th>
-                <th className={settingsListTableHeaderCellClassName}>
-                  {t(I18nKey.MEMBERS$COLUMN_STATUS)}
-                </th>
+                {canManage ? (
+                  <th className={settingsListTableHeaderCellClassName}>
+                    {t(I18nKey.MEMBERS$COLUMN_STATUS)}
+                  </th>
+                ) : null}
                 {canManage ? (
                   <th
                     className={cn(

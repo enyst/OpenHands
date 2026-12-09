@@ -281,7 +281,16 @@ describe("Members settings", () => {
       role: "read",
       is_guest: true,
     });
-    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada, guest]);
+    // The host sends read callers who is in and with which access only.
+    vi.spyOn(membersService, "listMembers").mockResolvedValue(
+      [ada, guest].map(({ id, display_name, avatar_url, role, is_guest }) => ({
+        id,
+        display_name,
+        avatar_url,
+        role,
+        is_guest,
+      })),
+    );
     const listInvites = vi.spyOn(membersService, "listInvites");
 
     renderWithProviders(<MembersSettingsScreen />);
@@ -290,6 +299,10 @@ describe("Members settings", () => {
     expect(screen.getByTestId("members-read-only-note")).toBeInTheDocument();
     expect(screen.queryByTestId("member-role-select")).toBeNull();
     expect(screen.queryByTestId("member-disable-button")).toBeNull();
+    expect(screen.queryByTestId("member-status")).toBeNull();
+    expect(screen.getAllByTestId("member-role")[0]).toHaveTextContent(
+      "MEMBERS$ROLE_WRITE",
+    );
     expect(screen.queryByTestId("invite-form")).toBeNull();
     expect(listInvites).not.toHaveBeenCalled();
   });

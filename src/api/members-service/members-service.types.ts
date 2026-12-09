@@ -16,23 +16,30 @@ export interface CurrentMember {
 
 export interface MemberIdentity {
   provider: IdentityProvider;
+  /** GitHub numeric ID or Google sub. */
+  subject?: string;
   display_login: string;
   profile_url: string | null;
 }
 
+/**
+ * One member as `GET /auth/members` lists it. Read callers get only the
+ * first five fields, and only active members: who is in and with which
+ * access. The rest (status, sign-in state, logins, email) is for write
+ * members, who manage the list.
+ */
 export interface Member {
   id: string;
   display_name: string;
   avatar_url: string | null;
   role: MemberRole;
-  status: MemberStatus;
   is_guest: boolean;
-  identities: MemberIdentity[];
+  status?: MemberStatus;
+  identities?: MemberIdentity[];
   /** Has an unexpired session on some device. */
-  signed_in: boolean;
+  signed_in?: boolean;
   /** ISO time, or null for a member who never signed in. */
-  last_seen: string | null;
-  /** Only in answers to write members. */
+  last_seen?: string | null;
   email?: string | null;
 }
 
