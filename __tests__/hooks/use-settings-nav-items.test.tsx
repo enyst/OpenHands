@@ -28,6 +28,12 @@ vi.mock("#/contexts/active-backend-context", () => ({
   useActiveBackend: () => useActiveBackendMock(),
 }));
 
+const useIntelligentUiMock = vi.fn(() => false);
+
+vi.mock("#/hooks/query/use-model-roles", () => ({
+  useIntelligentUi: () => useIntelligentUiMock(),
+}));
+
 vi.mock("#/hooks/use-active-agent-profile", () => ({
   useActiveAgentProfile: () => useActiveAgentProfileMock(),
 }));
@@ -94,12 +100,32 @@ describe("useSettingsNavItems", () => {
     // Agent profiles are available on cloud too (OpenHands #15060), so every
     // OSS item is present except Experimental (experimental features live on a local
     // agent server); the `/settings` LLM-Profiles rename stays local-only, so
-    // on cloud every other item is passed through unchanged.
+    // on cloud every other item is passed through unchanged. Model roles,
+    // like Experimental, live on a local agent server.
     expect(result.current).toEqual(
-      OSS_NAV_ITEMS.filter((item) => item.to !== "/settings/experimental").map(
-        (item) => ({ type: "item", item }),
-      ),
+      OSS_NAV_ITEMS.filter(
+        (item) =>
+          item.to !== "/settings/experimental" &&
+          item.to !== "/settings/model-roles",
+      ).map((item) => ({ type: "item", item })),
     );
+  });
+
+  it("lists Model roles only while the intelligent interface is on", () => {
+    useConfigMock.mockReturnValue({ data: createConfig() });
+    useActiveBackendMock.mockReturnValue({
+      backend: { kind: "local" },
+      orgId: null,
+    });
+    const paths = () =>
+      renderHook(() => useSettingsNavItems()).result.current.map((entry) =>
+        entry.type === "item" ? entry.item.to : null,
+      );
+
+    expect(paths()).not.toContain("/settings/model-roles");
+    useIntelligentUiMock.mockReturnValue(true);
+    expect(paths()).toContain("/settings/model-roles");
+    useIntelligentUiMock.mockReturnValue(false);
   });
 
   it("shows a single Agent item (the profile library) on both local and cloud", () => {
