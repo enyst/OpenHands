@@ -94,6 +94,20 @@ async function request<T>(
 
 const encode = encodeURIComponent;
 
+/**
+ * The host's answer when nobody is signed in (401), or a Canvas without the
+ * auth module: no such route (404) or its index page instead of JSON (200).
+ * Any other failure (a 5xx, a dropped connection) says nothing about member
+ * sign-in, so it stays an error and a cached member is kept.
+ */
+function isNoMemberAnswer(error: MembersServiceError): boolean {
+  return (
+    error.status === 401 ||
+    error.status === 404 ||
+    (error.status >= 200 && error.status < 300)
+  );
+}
+
 export const membersService = {
   /**
    * The signed-in member, or null when this Canvas has no member sign-in
@@ -110,7 +124,9 @@ export const membersService = {
       );
       return body.member ?? null;
     } catch (error) {
-      if (error instanceof MembersServiceError) return null;
+      if (error instanceof MembersServiceError && isNoMemberAnswer(error)) {
+        return null;
+      }
       throw error;
     }
   },

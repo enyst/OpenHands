@@ -97,6 +97,16 @@ describe("membersService", () => {
     expect(await membersService.getCurrentMember(noAuthModule)).toBeNull();
   });
 
+  it("keeps any other failure an error, so a cached member survives a bad refresh", async () => {
+    const unavailable = vi
+      .fn()
+      .mockResolvedValue(json({ error: { code: "", message: "down" } }, 503));
+
+    await expect(
+      membersService.getCurrentMember(unavailable),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
   it("answers null for a GitHub login with no account", async () => {
     const fetchImpl = vi
       .fn()

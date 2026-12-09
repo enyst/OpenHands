@@ -242,6 +242,65 @@ describe("Members settings", () => {
     expect(screen.queryByTestId("invite-create-button")).toBeNull();
   });
 
+  it("looks the same name up again after a failed lookup", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
+    const lookup = vi
+      .spyOn(membersService, "lookupGitHubUser")
+      .mockRejectedValueOnce(new MembersServiceError("GitHub down", 502, ""))
+      .mockResolvedValue({
+        id: 583231,
+        login: "octocat",
+        name: "The Octocat",
+        avatar_url: null,
+        html_url: "https://github.com/octocat",
+      });
+    const user = userEvent.setup();
+
+    renderWithProviders(<MembersSettingsScreen />);
+    await user.type(
+      await screen.findByTestId("invite-github-login"),
+      "octocat",
+    );
+    await user.click(screen.getByTestId("invite-github-lookup"));
+    expect(await screen.findByText("GitHub down")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("invite-github-lookup"));
+
+    expect(
+      await screen.findByTestId("invite-github-person"),
+    ).toBeInTheDocument();
+    expect(lookup).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the invite link when the provider is switched mid-creation", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
+    vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
+    let answer: (value: { invite: never; url: string }) => void = () => {};
+    vi.spyOn(membersService, "createInvite").mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+
+    renderWithProviders(<MembersSettingsScreen />);
+    await user.click(await screen.findByTestId("invite-provider-google"));
+    await user.type(
+      screen.getByTestId("invite-google-email"),
+      "lin@example.com",
+    );
+    await user.click(screen.getByTestId("invite-create-button"));
+
+    // While the host creates it, nothing may drop its once-only answer.
+    expect(screen.getByTestId("invite-provider-github")).toBeDisabled();
+    answer({ invite: {} as never, url: "https://canvas.example/i#x" });
+
+    expect(await screen.findByTestId("invite-link-url")).toHaveValue(
+      "https://canvas.example/i#x",
+    );
+  });
+
   it("lists pending invites and revokes one after confirming", async () => {
     vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada]);
@@ -302,6 +361,19 @@ describe("Members settings", () => {
     );
     expect(screen.queryByTestId("invite-form")).toBeNull();
     expect(listInvites).not.toHaveBeenCalled();
+  });
+
+  it("says the members could not be loaded when the host fails, not that sign-in is off", async () => {
+    vi.spyOn(membersService, "getCurrentMember").mockRejectedValue(
+      new MembersServiceError("down", 503, ""),
+    );
+
+    renderWithProviders(<MembersSettingsScreen />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "MEMBERS$LOAD_FAILED",
+    );
+    expect(screen.queryByTestId("members-not-available")).toBeNull();
   });
 
   it("explains that member sign-in is off on a Canvas without it", async () => {

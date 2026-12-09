@@ -50,7 +50,11 @@ type PendingConfirmation =
  */
 export function MembersSettingsScreen() {
   const { t } = useTranslation("openhands");
-  const { data: me, isLoading: isLoadingMe } = useCurrentMember();
+  const {
+    data: me,
+    isLoading: isLoadingMe,
+    isError: isMeError,
+  } = useCurrentMember();
   const canManage = me?.role === "write";
   const members = useMembers(!!me);
   const invites = useMemberInvites(canManage);
@@ -114,6 +118,20 @@ export function MembersSettingsScreen() {
       </p>
     </div>
   );
+
+  if (!isLoadingMe && !me && isMeError) {
+    return (
+      <div
+        data-testid="members-settings-screen"
+        className="flex flex-col gap-6"
+      >
+        {header}
+        <p role="alert" className="text-sm text-status-error">
+          {t(I18nKey.MEMBERS$LOAD_FAILED)}
+        </p>
+      </div>
+    );
+  }
 
   if (!isLoadingMe && !me) {
     return (

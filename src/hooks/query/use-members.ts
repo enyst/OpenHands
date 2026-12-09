@@ -13,6 +13,9 @@ export const useCurrentMember = () =>
     queryFn: () => membersService.getCurrentMember(),
     staleTime: 1000 * 60,
     retry: false,
+    // Read on every settings page for the nav; the Members page says so in
+    // place, and a failed refresh keeps the cached member.
+    meta: { disableToast: true },
   });
 
 export const useMembers = (enabled = true) =>

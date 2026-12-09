@@ -112,10 +112,19 @@ export function InviteForm() {
   const emailIsValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
   const person = provider === "github" ? (lookup.data ?? null) : null;
 
+  // Resetting the mutation while it runs would drop its answer, and with it
+  // the once-only invite link, so nothing else starts until it settles.
+  const isCreating = createInvite.isPending;
+
   const submitLookup = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!loginIsValid) return;
+    if (!loginIsValid || isCreating) return;
     createInvite.reset();
+    if (trimmedLogin === lookedUpLogin) {
+      // Same name again, e.g. after a failed lookup: ask GitHub again.
+      void lookup.refetch();
+      return;
+    }
     setLookedUpLogin(trimmedLogin);
   };
 
@@ -167,7 +176,7 @@ export function InviteForm() {
         type="button"
         variant="primary"
         onClick={create}
-        isDisabled={createInvite.isPending}
+        isDisabled={isCreating}
       >
         {t(I18nKey.MEMBERS$CREATE_INVITE)}
       </BrandButton>
@@ -187,6 +196,7 @@ export function InviteForm() {
               data-testid={`invite-provider-${option}`}
               value={option}
               checked={provider === option}
+              disabled={isCreating}
               onChange={() => {
                 setProvider(option);
                 createInvite.reset();
@@ -218,7 +228,7 @@ export function InviteForm() {
               testId="invite-github-lookup"
               type="submit"
               variant="secondary"
-              isDisabled={!loginIsValid || lookup.isFetching}
+              isDisabled={!loginIsValid || lookup.isFetching || isCreating}
             >
               {t(I18nKey.MEMBERS$LOOK_UP)}
             </BrandButton>
