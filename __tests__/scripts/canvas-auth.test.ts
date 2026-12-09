@@ -1260,6 +1260,9 @@ describe("provider secrets", () => {
             ...process.env,
             ...testKeyring.env,
             OH_CANVAS_AUTH: "members",
+            // The bridge probes the keyring too; it must come after the scrub.
+            MARS_WEB: "1",
+            MARS_WEB_KEY: "bridge-key",
             OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(join(tmpdir(), "ia-")),
             OH_CANVAS_SEED_MEMBERS: `github:${ENGEL.id}:write`,
             OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",

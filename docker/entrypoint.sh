@@ -775,8 +775,7 @@ if [ "${AGENT_CANVAS_ALLOW_LAN_SESSION_KEY:-false}" = "true" ]; then
 fi
 # <<< docker-session-key-policy
 # Pass the key in the child environment, not its process arguments.
-OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" \
-  SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs \
+OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs \
   --port "$PORT" \
   --host "$STATIC_SERVER_BIND_HOST" \
   "${STATIC_SERVER_SESSION_KEY_ARGS[@]}" \
@@ -833,7 +832,7 @@ PIDS+=("$STATIC_PID")
 # own sign-in state.
 if [ -n "${PUBLIC_MODE_PORT:-}" ]; then
   log "Starting public-mode frontend on port $PUBLIC_MODE_PORT (--auth-required)..."
-  MARS_WEB=0 node /opt/agent-canvas/static-server.mjs \
+  MARS_WEB=0 OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" node /opt/agent-canvas/static-server.mjs \
     --port "$PUBLIC_MODE_PORT" \
     --host "$STATIC_SERVER_BIND_HOST" \
     --dir /opt/agent-canvas/frontend \

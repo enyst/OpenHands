@@ -50,8 +50,15 @@ describe("Docker sign-in secrets", () => {
       "OH_CANVAS_AUTH=members",
       "kept={jwk}",
     ]);
-    expect(entrypoint).toMatch(
-      /OH_CANVAS_AUTH_SIGNING_KEY="\$CANVAS_AUTH_SIGNING_KEY" \\\n\s+SESSION_API_KEY="\$EFFECTIVE_SESSION_KEY" node \/opt\/agent-canvas\/static-server\.mjs/,
+    // Every static server (main and public-mode) issues tokens with that key.
+    const launches = entrypoint.match(
+      /^.*node \/opt\/agent-canvas\/static-server\.mjs/gm,
     );
+    expect(launches).toHaveLength(2);
+    for (const line of launches ?? []) {
+      expect(line).toContain(
+        'OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY"',
+      );
+    }
   });
 });

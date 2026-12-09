@@ -1385,8 +1385,8 @@ describe("static-server.mjs MARS web bridge (Docker arguments)", () => {
     expect(
       entrypoint.match(/^.*node \/opt\/agent-canvas\/static-server\.mjs/gm),
     ).toEqual([
-      'SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs',
-      "  MARS_WEB=0 node /opt/agent-canvas/static-server.mjs",
+      'OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs',
+      '  MARS_WEB=0 OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" node /opt/agent-canvas/static-server.mjs',
     ]);
   });
 
