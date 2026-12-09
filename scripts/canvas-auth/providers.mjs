@@ -11,6 +11,8 @@
 
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 
+import { readAuthSecret } from "./secrets.mjs";
+
 const FETCH_TIMEOUT_MS = 10_000;
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 const JWKS_CACHE_MS = 60 * 60 * 1000;
@@ -306,29 +308,53 @@ export function createGoogleProvider({
  * The providers this host offers: a provider is on when both its client ID
  * and secret are set.
  */
-export function resolveProviders(env, { fetchImpl = globalThis.fetch } = {}) {
+/**
+ * The providers this host offers: each needs a client id (environment) and
+ * a client secret (environment in development, else the secret store; see
+ * secrets.mjs).
+ *
+ * @param {Record<string, string | undefined>} env
+ * @param {{ fetchImpl?: typeof fetch, secretStore?: { read: (account: string) => string | null, label?: string } | null, log?: (m: string) => void }} [options]
+ */
+export function resolveProviders(
+  env,
+  { fetchImpl = globalThis.fetch, secretStore = null, log = () => {} } = {},
+) {
   const providers = new Map();
-  const githubId = env.OH_CANVAS_GITHUB_CLIENT_ID?.trim();
-  const githubSecret = env.OH_CANVAS_GITHUB_CLIENT_SECRET?.trim();
-  if (githubId && githubSecret) {
+  const noStore = { read: () => null };
+  const clientSecret = (id, name) => {
+    const clientId = env[`OH_CANVAS_${id.toUpperCase()}_CLIENT_ID`]?.trim();
+    if (!clientId) return null;
+    const { value, source } = readAuthSecret(name, {
+      env,
+      secretStore: secretStore ?? noStore,
+    });
+    if (!value) {
+      log(
+        `${id} sign-in is off: OH_CANVAS_${id.toUpperCase()}_CLIENT_ID is set but no client secret is stored (secrets.mjs set ${name}).`,
+      );
+      return null;
+    }
+    log(`${id} client secret from ${source}.`);
+    return { clientId, clientSecret: value };
+  };
+  const github = clientSecret("github", "github-client-secret");
+  if (github) {
     providers.set(
       "github",
       createGitHubProvider({
-        clientId: githubId,
-        clientSecret: githubSecret,
+        ...github,
         baseUrl: env.OH_CANVAS_AUTH_GITHUB_BASE_URL,
         fetchImpl,
       }),
     );
   }
-  const googleId = env.OH_CANVAS_GOOGLE_CLIENT_ID?.trim();
-  const googleSecret = env.OH_CANVAS_GOOGLE_CLIENT_SECRET?.trim();
-  if (googleId && googleSecret) {
+  const google = clientSecret("google", "google-client-secret");
+  if (google) {
     providers.set(
       "google",
       createGoogleProvider({
-        clientId: googleId,
-        clientSecret: googleSecret,
+        ...google,
         baseUrl: env.OH_CANVAS_AUTH_GOOGLE_BASE_URL,
         fetchImpl,
       }),

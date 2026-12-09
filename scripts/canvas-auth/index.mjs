@@ -15,6 +15,7 @@
  *   handleHttp(req, res)       — serves everything under /auth
  *   guardPage(req, res)        — sends a page navigation with no session to sign-in
  *   gateAutomation(req, res)   — role check in front of /api/automation/*
+ *   stripSessionCookie(req)    — called on every request the host forwards
  *   authorize(req)             — the principal a request carries, or null
  *   mint(principal, audience)  — an access token for that principal
  *
@@ -26,8 +27,12 @@
  * Settings (environment):
  *   OH_CANVAS_AUTH=members             turn it on
  *   OH_CANVAS_PUBLIC_URL / PUBLIC_URL  the origin people use; issuer and callbacks
- *   OH_CANVAS_GITHUB_CLIENT_ID/_SECRET GitHub OAuth app
- *   OH_CANVAS_GOOGLE_CLIENT_ID/_SECRET Google OAuth client
+ *   OH_CANVAS_GITHUB_CLIENT_ID         GitHub OAuth app
+ *   OH_CANVAS_GOOGLE_CLIENT_ID         Google OAuth client
+ *   OH_CANVAS_GITHUB_CLIENT_SECRET / OH_CANVAS_GOOGLE_CLIENT_SECRET
+ *                                      development and stand-ins only; a real
+ *                                      host keeps them in the secret store
+ *                                      (see secrets.mjs)
  *   OH_CANVAS_SEED_MEMBERS             github:<id>:<role>,... accepted without an invite
  *   OH_CANVAS_FIRST_MEMBER             github:<id>, a seeded write member
  *   OH_CANVAS_GUEST=1                  offer "Look around as guest" (a read member)
@@ -37,8 +42,6 @@
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { homedir } from "node:os";
-import path from "node:path";
 
 import {
   isLoopbackBind,
@@ -61,6 +64,7 @@ import {
   renderSignInPage,
 } from "./pages.mjs";
 import { ProviderError, createPkce, resolveProviders } from "./providers.mjs";
+import { AUTH_SECRETS, authStateDir } from "./secrets.mjs";
 import {
   GUEST_ID,
   SESSION_ABSOLUTE_MS,
@@ -119,6 +123,20 @@ function readCookie(req, name) {
     found = part.slice(eq + 1).trim();
   }
   return found;
+}
+
+/** The Cookie header without `name`, so a backend never sees that cookie. */
+function withoutCookie(header, name) {
+  if (typeof header !== "string") return header;
+  const kept = header
+    .split(";")
+    .filter((part) => {
+      const eq = part.indexOf("=");
+      return eq < 0 || part.slice(0, eq).trim() !== name;
+    })
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return kept.length > 0 ? kept.join("; ") : undefined;
 }
 
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
@@ -188,11 +206,7 @@ export function resolveAuthConfig({
     .split(",")
     .map((a) => a.trim())
     .filter(Boolean);
-  let stateDir =
-    env.OH_CANVAS_AUTH_STATE_DIR?.trim() ||
-    env.OH_CANVAS_SAFE_STATE_DIR?.trim() ||
-    null;
-  if (!stateDir) stateDir = path.join(homedir(), ".openhands", "agent-canvas");
+  const stateDir = authStateDir(env);
   const base =
     !basePath || basePath === "/" ? "" : basePath.replace(/\/+$/, "");
   return {
@@ -240,7 +254,7 @@ export function mountCanvasAuth({
     env.LOCAL_BACKEND_API_KEY?.trim() ||
     env.SESSION_API_KEY?.trim() ||
     null;
-  return createCanvasAuth({
+  const auth = createCanvasAuth({
     env,
     config,
     sessionApiKey: legacyKey,
@@ -249,6 +263,10 @@ export function mountCanvasAuth({
     secretStore,
     log,
   });
+  // Read once at startup; nothing this process runs later (secret-tool, say)
+  // inherits them.
+  for (const { envName } of Object.values(AUTH_SECRETS)) delete env[envName];
+  return auth;
 }
 
 /**
@@ -272,7 +290,13 @@ export function createCanvasAuth({
   log = () => {},
   storeFile = undefined,
 }) {
-  const providers = resolveProviders(env, { fetchImpl });
+  const secrets =
+    secretStore ?? openSecretStore({ env, dir: config.stateDir, log });
+  const providers = resolveProviders(env, {
+    fetchImpl,
+    secretStore: secrets,
+    log,
+  });
   if (providers.size === 0 && !config.guest) {
     log(
       "no GitHub or Google client is configured and guest is off, so nobody can sign in.",
@@ -294,8 +318,7 @@ export function createCanvasAuth({
   });
   const key = loadSigningKey({
     env,
-    secretStore:
-      secretStore ?? openSecretStore({ env, dir: config.stateDir, log }),
+    secretStore: secrets,
     log,
   });
   const issuer = createTokenIssuer({ key, issuer: config.publicOrigin, now });
@@ -1038,6 +1061,18 @@ export function createCanvasAuth({
     mint,
     cookieName,
 
+    /**
+     * Take the member session cookie off a request the host is about to
+     * forward. Every proxy path calls this last, so no backend (agent-server,
+     * automation, the dev server, an editor, a runtime port) ever holds a
+     * member's session, whatever else it is given.
+     */
+    stripSessionCookie(req) {
+      const cookie = withoutCookie(req.headers.cookie, cookieName);
+      if (cookie === undefined) delete req.headers.cookie;
+      else req.headers.cookie = cookie;
+    },
+
     /** Serve /auth/*; false for any other path. */
     handleHttp(req, res) {
       if (!isAuthPath(req.url)) return false;
@@ -1084,6 +1119,7 @@ export function createCanvasAuth({
       const routeClass = classifyAutomationRequest(req.method, req.url);
       if (routeClass === "public") {
         delete req.headers.authorization;
+        delete req.headers.cookie;
         delete req.headers["x-session-api-key"];
         return false;
       }

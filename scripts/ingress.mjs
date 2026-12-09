@@ -223,6 +223,7 @@ export function startIngress(config) {
       isServerInfoRequest(req) &&
       (req.method === "GET" || req.method === "HEAD")
     ) {
+      auth?.stripSessionCookie(req);
       proxyServerInfoRequest(req, res, backend, config.runtimeServicesInfo);
       return;
     }
@@ -235,6 +236,8 @@ export function startIngress(config) {
       return;
     }
 
+    // No backend, the dev server included, gets the member session cookie.
+    auth?.stripSessionCookie(req);
     proxy.proxyHttp(req, res, backend);
   });
 
@@ -258,6 +261,7 @@ export function startIngress(config) {
       return;
     }
 
+    auth?.stripSessionCookie(req);
     proxy.proxyWebSocket(req, socket, head, backend);
   });
 
