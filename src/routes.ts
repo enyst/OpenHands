@@ -37,6 +37,7 @@ export default [
       route("experimental", "routes/experimental-settings.tsx"),
       route("model-roles", "routes/model-roles-settings.tsx"),
       route("secrets", "routes/secrets-settings.tsx"),
+      route("members", "routes/members-settings.tsx"),
     ]),
     route("oauth/device/verify", "routes/device-verify.tsx"),
     route("automations", "routes/automations-list.tsx"),

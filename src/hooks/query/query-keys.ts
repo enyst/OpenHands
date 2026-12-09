@@ -182,6 +182,19 @@ export const MARS_QUERY_KEYS = {
   pairingLink: (attempt: number) => ["mars", "pairing-link", attempt] as const,
 } as const;
 
+/**
+ * Members of this Canvas host (`/auth/*`). Not per backend: the member list
+ * belongs to the host that serves the page, whatever backend is active.
+ */
+export const MEMBERS_QUERY_KEYS = {
+  all: ["members"] as const,
+  currentMember: ["members", "me"] as const,
+  list: ["members", "list"] as const,
+  invites: ["members", "invites"] as const,
+  githubUser: (login: string) =>
+    ["members", "github-user", login.toLowerCase()] as const,
+} as const;
+
 export const APP_UPDATE_QUERY_KEYS = {
   /** Latest published @openhands/agent-canvas version (npm `latest` dist-tag). */
   latestVersion: ["agent-canvas-latest-version"] as const,
