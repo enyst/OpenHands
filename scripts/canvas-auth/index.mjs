@@ -55,6 +55,8 @@ import {
 import {
   PAGE_CSP,
   SIGN_IN_SCRIPT,
+  pageCopy,
+  pageLanguage,
   renderCallbackError,
   renderSignInPage,
 } from "./pages.mjs";
@@ -598,19 +600,11 @@ export function createCanvasAuth({
   // ── Sign-in flow ────────────────────────────────────────────────────────
 
   async function beginSignIn(req, res, providerId) {
+    const copy = pageCopy(pageLanguage(req.headers["accept-language"]));
     const provider = providers.get(providerId);
-    if (!provider)
-      throw new HttpError(
-        404,
-        "not_found",
-        "That sign-in method is not configured.",
-      );
+    if (!provider) throw new HttpError(404, "not_found", copy.methodOff);
     if (limited("begin", req, BEGINS_PER_WINDOW)) {
-      throw new HttpError(
-        429,
-        "rate_limited",
-        "Too many sign-in attempts. Wait a few minutes.",
-      );
+      throw new HttpError(429, "rate_limited", copy.rateLimited);
     }
     const body = await readJson(req);
     let invite = null;
@@ -620,27 +614,21 @@ export function createCanvasAuth({
       body.invite !== ""
     ) {
       invite = store.peekInvite(body.invite);
-      if (!invite)
-        throw new HttpError(
-          400,
-          "invalid",
-          "This invite is no longer valid. Ask for a new one.",
-        );
+      if (!invite) throw new HttpError(400, "invalid", copy.badInvite);
       if (invite.for_provider !== providerId) {
         throw new HttpError(
           400,
           "invalid",
-          `This invite is for ${invite.for_provider === "github" ? "GitHub" : "Google"} sign-in.`,
+          copy.wrongProvider.replace(
+            "{provider}",
+            invite.for_provider === "github" ? "GitHub" : "Google",
+          ),
         );
       }
     }
     pruneAttempts();
     if (attempts.size >= MAX_ATTEMPTS) {
-      throw new HttpError(
-        429,
-        "rate_limited",
-        "Too many sign-ins in progress. Try again shortly.",
-      );
+      throw new HttpError(429, "rate_limited", copy.rateLimited);
     }
     const { verifier, challenge } = createPkce();
     const state = randomBytes(24).toString("base64url");
@@ -667,9 +655,15 @@ export function createCanvasAuth({
 
   async function finishSignIn(req, res, providerId, url) {
     const provider = providers.get(providerId);
+    const language = pageLanguage(req.headers["accept-language"]);
+    const copy = pageCopy(language);
     const signInPath = SIGN_IN_PATH;
     const refuse = (message, status = 400) =>
-      sendHtml(res, status, renderCallbackError({ message, signInPath }));
+      sendHtml(
+        res,
+        status,
+        renderCallbackError({ message, signInPath, language }),
+      );
     const params = url.searchParams;
     const state = params.get("state");
     const code = params.get("code");
@@ -682,11 +676,11 @@ export function createCanvasAuth({
       attempt.provider !== providerId ||
       attempt.expiresAt <= now()
     ) {
-      refuse("This sign-in is no longer open. Start again.");
+      refuse(copy.expired);
       return;
     }
     if (params.has("error") || !code || params.getAll("code").length !== 1) {
-      refuse("The sign-in was cancelled or refused.");
+      refuse(copy.cancelled);
       return;
     }
     let identity;
@@ -702,11 +696,11 @@ export function createCanvasAuth({
       log(
         `${providerId} sign-in failed: ${error instanceof ProviderError ? error.message : "unexpected error"}`,
       );
-      refuse(`${provider.label} sign-in could not be completed. Try again.`);
+      refuse(copy.providerFailure.replace("{provider}", () => provider.label));
       return;
     }
     if (identity.provider === "google" && identity.emailVerified !== true) {
-      refuse("This Google account's email address is not verified.", 403);
+      refuse(copy.unverified, 403);
       return;
     }
     let member = store.findMemberByIdentity(
@@ -724,19 +718,11 @@ export function createCanvasAuth({
         subject: identity.subject,
         reason: attempt.inviteSecret ? "invite_mismatch" : "not_member",
       });
-      refuse(
-        attempt.inviteSecret
-          ? "This invite is for someone else, or it is no longer valid."
-          : "This account is not a member of this OpenHands instance. Ask a member for an invite.",
-        403,
-      );
+      refuse(attempt.inviteSecret ? copy.mismatch : copy.notMember, 403);
       return;
     }
     if (member.status !== "active") {
-      refuse(
-        "This membership is disabled. Ask a write member to turn it back on.",
-        403,
-      );
+      refuse(copy.disabled, 403);
       return;
     }
     member = store.recordSignIn(member.id, identity);
@@ -766,18 +752,10 @@ export function createCanvasAuth({
   }
 
   async function guestSignIn(req, res) {
-    if (!config.guest)
-      throw new HttpError(
-        404,
-        "not_found",
-        "Guest access is off on this host.",
-      );
+    const copy = pageCopy(pageLanguage(req.headers["accept-language"]));
+    if (!config.guest) throw new HttpError(404, "not_found", copy.guestOff);
     if (limited("guest", req, GUEST_SIGN_INS_PER_WINDOW)) {
-      throw new HttpError(
-        429,
-        "rate_limited",
-        "Too many guest sign-ins from here. Wait a few minutes.",
-      );
+      throw new HttpError(429, "rate_limited", copy.rateLimited);
     }
     const body = await readJson(req);
     const session = store.createSession(GUEST_ID, {
@@ -814,6 +792,7 @@ export function createCanvasAuth({
         res,
         200,
         renderSignInPage({
+          language: pageLanguage(req.headers["accept-language"]),
           providers: [...providers.values()].map((pr) => ({
             id: pr.id,
             label: pr.label,
@@ -860,14 +839,10 @@ export function createCanvasAuth({
       return guestSignIn(req, res);
 
     if (p === `${AUTH_PREFIX}/invites/peek` && method === "POST") {
+      const copy = pageCopy(pageLanguage(req.headers["accept-language"]));
       const body = await readJson(req);
       const invite = store.peekInvite(body.invite);
-      if (!invite)
-        throw new HttpError(
-          404,
-          "not_found",
-          "This invite is no longer valid. Ask for a new one.",
-        );
+      if (!invite) throw new HttpError(404, "not_found", copy.badInvite);
       send(res, 200, {
         role: invite.role,
         for_provider: invite.for_provider,
