@@ -51,6 +51,12 @@ A deploy runs these steps:
 
 Three releases are kept, including `current` and `previous`. The first deploy takes 10 to 15 minutes.
 
+### Experimental features
+
+After every verified deploy, `oh-deploy` runs `oh-features`, which turns on the features listed in `EXPERIMENTAL_FEATURES` in `deploy.env`. The list is Projects and everything around it except factories: `projects ask_user conversation_reactions conversation_mentions message_edits marketplace`.
+
+These are not environment variables. They are server settings stored with the data in `/var/lib/openhands/.openhands/settings.json`, and the UI reads them from the server. That means they survive restarts and come back with a restore. `oh-features` sets them through the API (`PATCH /api/settings/experimental/<key>` with `{"enabled": true}`) and skips any key the running server doesn't have. It only turns features on. Run it on its own at any time with `sudo /opt/openhands/bin/oh-features`.
+
 ## 3. Cloudflare Tunnel (once, separate)
 
 1. In Cloudflare **Zero Trust → Networks → Tunnels**, create a Cloudflared tunnel and copy its token. Don't run the install command it shows.

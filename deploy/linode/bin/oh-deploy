@@ -116,6 +116,7 @@ switch_to() { # release-id
     { cat "$target/RELEASE"; echo "verified_at=$(date -u +%FT%TZ)"; } > "$APP/DEPLOYED.new" && mv "$APP/DEPLOYED.new" "$APP/DEPLOYED"
     [ -d /run/systemd/system ] && systemctl enable --quiet openhands.target "${UNITS[@]}"
     echo "== Deployed $1"
+    /opt/openhands/bin/oh-features || echo "!! Could not turn on every experimental feature; run oh-features again." >&2
     prune
   else
     echo "== Verification failed for $1" >&2
