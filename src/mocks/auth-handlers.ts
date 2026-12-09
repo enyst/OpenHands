@@ -32,11 +32,9 @@ export const AUTH_HANDLERS = [
   http.post("*/api/logout", () => HttpResponse.json(null, { status: 200 })),
 
   // Canvas host member sign-in (`/auth/*`) is off unless a test turns it on:
-  // nobody is signed in, so the Members page stays out of the settings nav.
-  http.get("*/auth/me", () =>
-    HttpResponse.json(
-      { error: { code: "unauthenticated", message: "not signed in" } },
-      { status: 401 },
-    ),
-  ),
+  // a host without the auth module has no `/auth/me` (404), so the Members
+  // page stays out of the settings nav and public mode keeps the key screen.
+  // A 401 would mean "member sign-in on, nobody signed in", which sends a
+  // public-mode page to the sign-in page.
+  http.get("*/auth/me", () => new HttpResponse(null, { status: 404 })),
 ];
