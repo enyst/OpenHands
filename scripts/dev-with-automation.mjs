@@ -1500,6 +1500,20 @@ export function buildMarsWebEnv(role, config) {
     : { MARS_WEB: "0" };
 }
 
+/**
+ * Member sign-in (scripts/canvas-auth) runs in the server people reach: the
+ * ingress here. The static server behind it is told to stay out, so one
+ * process owns sign-in attempts and the signing key.
+ */
+export function buildCanvasAuthEnv(role, config) {
+  if (role === "static") return { OH_CANVAS_AUTH: "" };
+  return {
+    ...(config.sessionApiKey ? { SESSION_API_KEY: config.sessionApiKey } : {}),
+    ...(config.stateDir ? { OH_CANVAS_AUTH_STATE_DIR: config.stateDir } : {}),
+    ...(config.secretKey ? { OH_SECRET_KEY: config.secretKey } : {}),
+  };
+}
+
 function startIngress(config, { onUnexpectedExit } = {}) {
   logService("ingress", `Starting on port ${config.ingressPort}...`, c.yellow);
 
@@ -1527,7 +1541,10 @@ function startIngress(config, { onUnexpectedExit } = {}) {
     {
       cwd: projectRoot,
       color: c.yellow,
-      env: buildMarsWebEnv("ingress", config),
+      env: {
+        ...buildMarsWebEnv("ingress", config),
+        ...buildCanvasAuthEnv("ingress", config),
+      },
       onUnexpectedExit,
     },
   );
@@ -2137,6 +2154,7 @@ function startStaticFrontend(config, staticDir, { onUnexpectedExit } = {}) {
       // Clear an inherited key in public or frontend-only mode.
       env: {
         ...buildMarsWebEnv("static", config),
+        ...buildCanvasAuthEnv("static", config),
         SESSION_API_KEY: keyPolicy.sessionApiKey || "",
       },
       onUnexpectedExit,

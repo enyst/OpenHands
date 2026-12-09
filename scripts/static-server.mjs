@@ -39,6 +39,8 @@ import {
   DEFAULT_BIND_HOST,
   isForeignLoopbackRequest,
 } from "./bind-host.mjs";
+import { AUTOMATION_PREFIX } from "./canvas-auth/automation-gate.mjs";
+import { mountCanvasAuth } from "./canvas-auth/index.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {
   createProxyHandlers,
@@ -708,6 +710,14 @@ export function startStaticServer(config) {
     sessionApiKey: config.sessionApiKey || null,
     basePath,
   });
+  // Member sign-in (OH_CANVAS_AUTH=members): /auth/*, a sign-in gate on page
+  // navigations, and the role check in front of the automation service.
+  const auth = mountCanvasAuth({
+    host,
+    port: config.port,
+    basePath,
+    sessionApiKey: config.sessionApiKey || null,
+  });
 
   const server = createServer((req, res) => {
     if (isForeignLoopbackRequest(req, host)) {
@@ -716,9 +726,17 @@ export function startStaticServer(config) {
       return;
     }
     const url = req.url ?? "/";
+    if (auth?.handleHttp(req, res)) return;
     if (marsWeb?.handleHttp(req, res)) return;
     const backend = route(url);
     if (backend) {
+      if (
+        auth &&
+        matchesPathPrefix(url, AUTOMATION_PREFIX) &&
+        auth.gateAutomation(req, res)
+      ) {
+        return;
+      }
       // The editor is advertised as `<origin><prefix>/?tkn=<token>`, and that
       // token is agent-server's session key. The workbench loads webviews,
       // previews and extension content from that document, so without this a
@@ -737,6 +755,7 @@ export function startStaticServer(config) {
       proxy.proxyHttp(req, res, backend);
       return;
     }
+    if (auth?.guardPage(req, res)) return;
     handleStatic(
       req,
       res,
@@ -760,6 +779,12 @@ export function startStaticServer(config) {
       return;
     }
     if (marsWeb?.handleUpgrade(req, socket, head)) return;
+    // The automation service has no sockets; with members on, its gate
+    // cannot check one, so none passes.
+    if (auth && matchesPathPrefix(req.url ?? "/", AUTOMATION_PREFIX)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
     const backend = route(req.url ?? "/");
     if (backend) {
       proxy.proxyWebSocket(req, socket, head, backend);
@@ -770,6 +795,7 @@ export function startStaticServer(config) {
   server.on("close", uninstallDiagnostics);
   server.on("close", () => {
     void marsWeb?.dispose().catch(() => {});
+    auth?.dispose();
   });
 
   return new Promise((resolveListen) => {
