@@ -3,6 +3,8 @@ import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -969,5 +971,94 @@ describe("ingress loopback Host and Origin protection", () => {
     ).toEqual({ status: 101, upgraded: true });
     expect(backendHits).toBe(1);
     expect(backendUpgrades).toBe(1);
+  });
+});
+
+describe("ingress with member sign-in", () => {
+  let upstream: Server;
+  let ingressProcess: ChildProcess;
+  let ingressPort: number;
+  const seen: { url: string; cookie: string | undefined }[] = [];
+
+  beforeAll(async () => {
+    upstream = createServer((req, res) => {
+      seen.push({ url: req.url!, cookie: req.headers.cookie });
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("ok");
+    });
+    upstream.on("upgrade", (req, socket) => {
+      seen.push({ url: req.url!, cookie: req.headers.cookie });
+      socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    });
+    const upstreamPort = await listenOnLoopback(upstream);
+    ingressPort = await getFreePort();
+    ingressProcess = spawn(
+      process.execPath,
+      [
+        ingressScript,
+        "--port",
+        ingressPort.toString(),
+        "--route",
+        `/api=${originForPort(upstreamPort)}`,
+        "--default",
+        originForPort(upstreamPort),
+      ],
+      {
+        cwd: repoRoot,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          OH_CANVAS_AUTH: "members",
+          OH_CANVAS_GUEST: "1",
+          OH_CANVAS_SECRET_STORE: "memory",
+          OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(
+            path.join(tmpdir(), "ingress-auth-"),
+          ),
+        },
+      },
+    );
+    await waitForPort(ingressPort, ingressProcess);
+  });
+
+  afterAll(async () => {
+    await stopChild(ingressProcess);
+    await closeServer(upstream);
+  });
+
+  it("forwards no request, page or socket, with the member session cookie", async () => {
+    const cookie = "oh_session=member-session; theme=dark";
+    // The ingress is under test here, not an agent-server API call.
+    // eslint-disable-next-line local/no-direct-agent-server-fetch
+    await fetch(`${originForPort(ingressPort)}/api/conversations`, {
+      headers: { Cookie: cookie },
+    });
+    await fetch(`${originForPort(ingressPort)}/assets/app.js`, {
+      headers: { Cookie: cookie },
+    });
+    await new Promise<void>((resolve) => {
+      const sock = netConnect({ host: loopbackHost, port: ingressPort }, () => {
+        sock.write(
+          "GET /api/sockets/events HTTP/1.1\r\n" +
+            `Host: ${loopbackHost}:${ingressPort}\r\n` +
+            `Cookie: ${cookie}\r\n` +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Sec-WebSocket-Version: 13\r\n" +
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        );
+      });
+      // The upstream refuses the upgrade; its answer is all this needs.
+      sock.once("data", () => {
+        sock.destroy();
+        resolve();
+      });
+      sock.on("error", () => resolve());
+    });
+
+    expect(seen).toEqual([
+      { url: "/api/conversations", cookie: "theme=dark" },
+      { url: "/assets/app.js", cookie: "theme=dark" },
+      { url: "/api/sockets/events", cookie: "theme=dark" },
+    ]);
   });
 });

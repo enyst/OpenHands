@@ -99,6 +99,7 @@ import {
   isLoopbackBind,
   resolveBindHost,
 } from "./bind-host.mjs";
+import { withoutAuthSecrets } from "./canvas-auth/secrets.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -739,7 +740,10 @@ function spawnService(name, command, args, options = {}) {
     args,
     getProcessTreeSpawnOptions({
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, ...options.env },
+      // Only the ingress (member sign-in) may see the sign-in secrets.
+      env: options.authSecrets
+        ? { ...process.env, ...options.env }
+        : withoutAuthSecrets({ ...process.env, ...options.env }),
       cwd: options.cwd,
     }),
   );
@@ -1500,6 +1504,20 @@ export function buildMarsWebEnv(role, config) {
     : { MARS_WEB: "0" };
 }
 
+/**
+ * Member sign-in (scripts/canvas-auth) runs in the server people reach: the
+ * ingress here. The static server behind it is told to stay out, so one
+ * process owns sign-in attempts and the signing key.
+ */
+export function buildCanvasAuthEnv(role, config) {
+  if (role === "static") return { OH_CANVAS_AUTH: "" };
+  return {
+    ...(config.sessionApiKey ? { SESSION_API_KEY: config.sessionApiKey } : {}),
+    ...(config.stateDir ? { OH_CANVAS_AUTH_STATE_DIR: config.stateDir } : {}),
+    ...(config.secretKey ? { OH_SECRET_KEY: config.secretKey } : {}),
+  };
+}
+
 function startIngress(config, { onUnexpectedExit } = {}) {
   logService("ingress", `Starting on port ${config.ingressPort}...`, c.yellow);
 
@@ -1527,7 +1545,11 @@ function startIngress(config, { onUnexpectedExit } = {}) {
     {
       cwd: projectRoot,
       color: c.yellow,
-      env: buildMarsWebEnv("ingress", config),
+      env: {
+        ...buildMarsWebEnv("ingress", config),
+        ...buildCanvasAuthEnv("ingress", config),
+      },
+      authSecrets: true,
       onUnexpectedExit,
     },
   );
@@ -2137,6 +2159,7 @@ function startStaticFrontend(config, staticDir, { onUnexpectedExit } = {}) {
       // Clear an inherited key in public or frontend-only mode.
       env: {
         ...buildMarsWebEnv("static", config),
+        ...buildCanvasAuthEnv("static", config),
         SESSION_API_KEY: keyPolicy.sessionApiKey || "",
       },
       onUnexpectedExit,

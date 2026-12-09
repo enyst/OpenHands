@@ -22,6 +22,9 @@ import {
   needsUser,
 } from "#/utils/project-conversation-state";
 import { cn } from "#/utils/utils";
+import type { SummarizedProjectConversation } from "#/api/model-roles-service/model-roles-service.api";
+import { HelperMark } from "#/components/features/intelligent-ui/helper-mark";
+import { useIntelligentUi, useModelRoles } from "#/hooks/query/use-model-roles";
 import {
   BOARD_GROUPS,
   boardGroupOf,
@@ -64,6 +67,12 @@ function ProjectCard({
       ? parseAutoResolveNote(conversation.resolve_note)
       : null;
   const title = conversation.title || conversation.conversation_id;
+  const intelligentUi = useIntelligentUi();
+  const { data: roles } = useModelRoles();
+  const helper = roles?.roles.find((role) => role.role === "helper");
+  const summary = intelligentUi
+    ? (conversation as SummarizedProjectConversation).summary
+    : null;
 
   const resolve = useMutation({
     mutationFn: () =>
@@ -100,6 +109,15 @@ function ProjectCard({
       >
         {title}
       </NavigationLink>
+      {summary ? (
+        <p
+          data-testid="project-card-summary"
+          className="line-clamp-2 text-sm text-foreground"
+        >
+          <HelperMark model={helper?.model} costPerUse={helper?.cost_per_use} />
+          {summary}
+        </p>
+      ) : null}
       {autoNote ? (
         <p
           data-testid="project-card-auto-resolved"

@@ -67,10 +67,12 @@ function imageScriptGraph(): {
     ].map((match) => match[1]);
 
     for (const specifier of specifiers) {
-      if (specifier.startsWith("./")) {
-        queue.push(specifier.slice(2));
-      } else if (specifier.startsWith("../")) {
-        repoFiles.add(specifier.slice(3));
+      if (specifier.startsWith("./") || specifier.startsWith("../")) {
+        // Resolve against the importing script: scripts/canvas-auth/x.mjs
+        // importing ../bind-host.mjs means scripts/bind-host.mjs.
+        const resolved = path.posix.join(path.posix.dirname(script), specifier);
+        if (resolved.startsWith("../")) repoFiles.add(resolved.slice(3));
+        else queue.push(resolved);
       } else if (!specifier.startsWith("node:")) {
         const [scope, name] = specifier.split("/");
         packages.add(scope.startsWith("@") ? `${scope}/${name}` : scope);
@@ -90,8 +92,10 @@ describe("Docker image script imports", () => {
   });
 
   it.each([...scripts].sort())("copies %s into /opt/agent-canvas", (script) => {
+    // A script in a folder (scripts/canvas-auth/) comes with its whole folder.
+    const [top] = script.split("/");
     expect(dockerfile).toContain(
-      `COPY scripts/${script} /opt/agent-canvas/${script}`,
+      `COPY scripts/${top} /opt/agent-canvas/${top}`,
     );
   });
 
