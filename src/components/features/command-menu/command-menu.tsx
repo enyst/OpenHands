@@ -12,6 +12,7 @@ import {
 } from "#/hooks/use-breakpoint";
 import { useCommandMenuStore } from "#/stores/command-menu-store";
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
+import { useCurrentMember } from "#/hooks/query/use-members";
 import { useTurnIntoProjectCommand } from "#/hooks/mutation/use-turn-into-project";
 import { useSidebarStore } from "#/stores/sidebar-store";
 import { cn } from "#/utils/utils";
@@ -121,6 +122,8 @@ export function CommandMenu() {
 
   const { data: activeConversation } = useActiveConversation();
   const turnIntoProject = useTurnIntoProjectCommand(activeConversation);
+  const { data: currentMember } = useCurrentMember();
+  const hasMemberSignIn = !!currentMember;
 
   const items = React.useMemo(
     () =>
@@ -129,8 +132,9 @@ export function CommandMenu() {
         backendKind: backend.kind,
         includeDesktopSidebarToggle: !isSidebarRailHidden,
         turnIntoProject,
+        hasMemberSignIn,
       }),
-    [backend.kind, isSidebarRailHidden, turnIntoProject],
+    [backend.kind, isSidebarRailHidden, turnIntoProject, hasMemberSignIn],
   );
 
   const filteredItems = React.useMemo(

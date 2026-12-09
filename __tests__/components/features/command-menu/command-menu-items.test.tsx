@@ -6,14 +6,17 @@ import { OSS_NAV_ITEMS } from "#/constants/settings-nav";
 function createLocalCommandMenuItems({
   includeDesktopSidebarToggle = true,
   toggleSidebar = vi.fn(),
+  hasMemberSignIn = true,
 }: {
   includeDesktopSidebarToggle?: boolean;
   toggleSidebar?: () => void;
+  hasMemberSignIn?: boolean;
 } = {}) {
   return createCommandMenuItems({
     toggleSidebar,
     backendKind: "local",
     includeDesktopSidebarToggle,
+    hasMemberSignIn,
   });
 }
 
@@ -67,6 +70,7 @@ describe("the command menu settings group", () => {
       "runtime-settings",
       "app-settings",
       "secrets-settings",
+      "members-settings",
       "experimental-settings",
     ]);
   });
@@ -75,13 +79,28 @@ describe("the command menu settings group", () => {
     // Act
     const routes = createLocalCommandMenuItems().map((item) => item.to);
 
-    // Assert — Condenser is per agent profile on the default local backend.
+    // Assert — Condenser is per agent profile on the default local backend;
+    // Model roles is listed only while the intelligent interface is on.
     expect(routes).toEqual(
       expect.arrayContaining(
         OSS_NAV_ITEMS.map((navItem) => navItem.to).filter(
-          (to) => to !== "/settings/condenser",
+          (to) =>
+            to !== "/settings/condenser" && to !== "/settings/model-roles",
         ),
       ),
+    );
+  });
+
+  it("offers Members only while someone is signed in as a member", () => {
+    // Act
+    const withoutMembers = createLocalCommandMenuItems({
+      hasMemberSignIn: false,
+    }).map((item) => item.to);
+
+    // Assert — a key-only or local Canvas has no member sign-in.
+    expect(withoutMembers).not.toContain("/settings/members");
+    expect(createLocalCommandMenuItems().map((item) => item.to)).toContain(
+      "/settings/members",
     );
   });
 
