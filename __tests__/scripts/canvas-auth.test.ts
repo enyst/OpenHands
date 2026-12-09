@@ -12,6 +12,7 @@ import {
   resolveAuthConfig,
   safeReturnPath,
 } from "../../scripts/canvas-auth/index.mjs";
+import { withoutAuthSecrets } from "../../scripts/canvas-auth/secrets.mjs";
 import { createMemoryStore } from "../../scripts/mars-secret-store.mjs";
 import { server as mswServer } from "#/mocks/node";
 import {
@@ -80,7 +81,10 @@ afterEach(async () => {
   while (hosts.length) await hosts.pop()!.close();
 });
 
-async function startHost(extraEnv: Record<string, string> = {}): Promise<Host> {
+async function startHost(
+  extraEnv: Record<string, string> = {},
+  secretStore = createMemoryStore(),
+): Promise<Host> {
   const stateDir = mkdtempSync(join(tmpdir(), "canvas-auth-"));
   const forwarded: Host["forwarded"] = [];
   const toAgentServer: Host["toAgentServer"] = [];
@@ -135,7 +139,7 @@ async function startHost(extraEnv: Record<string, string> = {}): Promise<Host> {
     env,
     config: config!,
     sessionApiKey: LEGACY_KEY,
-    secretStore: createMemoryStore(),
+    secretStore,
   });
   const host: Host = {
     origin: `http://127.0.0.1:${port}`,
@@ -808,6 +812,30 @@ describe("pages", () => {
     expect(signedIn.status).toBe(200);
   });
 
+  it("uses the browser language on the sign-in page and callback errors", async () => {
+    const host = await startHost();
+    const headers = { "Accept-Language": "sv, en;q=0.3, ar-EG;q=0.8" };
+    const signIn = await fetch(`${host.origin}/auth/sign-in`, { headers });
+    const html = await signIn.text();
+    expect(html).toContain('lang="ar" dir="rtl"');
+    expect(html).toContain("تسجيل الدخول باستخدام GitHub");
+
+    const callback = await fetch(`${host.origin}/auth/github/callback`, {
+      headers,
+    });
+    expect(callback.status).toBe(400);
+    expect(await callback.text()).toContain("انتهت محاولة تسجيل الدخول");
+
+    const traditional = await fetch(`${host.origin}/auth/sign-in`, {
+      headers: { "Accept-Language": "zh-Hant-HK" },
+    });
+    expect(await traditional.text()).toContain('lang="zh-TW"');
+    const fallback = await fetch(`${host.origin}/auth/sign-in`, {
+      headers: { "Accept-Language": "sv-SE" },
+    });
+    expect(await fallback.text()).toContain('lang="en"');
+  });
+
   it("serves a sign-in page with a strict policy and one button per configured provider", async () => {
     const host = await startHost();
     const response = await fetch(`${host.origin}/auth/sign-in`);
@@ -985,6 +1013,42 @@ describe("automation run tokens", () => {
         authorization: `Bearer ${runToken}`,
       },
     ]);
+  });
+});
+
+describe("provider secrets", () => {
+  it("reads client secrets from the host secret store when the environment has none", async () => {
+    const store = createMemoryStore();
+    store.write("canvas-auth-github-client-secret", STAND_IN_CLIENT_SECRET);
+    const host = await startHost(
+      {
+        OH_CANVAS_GITHUB_CLIENT_SECRET: "",
+        OH_CANVAS_GOOGLE_CLIENT_SECRET: "",
+      },
+      store,
+    );
+
+    const config = await (await fetch(`${host.origin}/auth/config`)).json();
+    const engel = browser(host);
+    const signIn = await engel.signIn("github", ENGEL);
+
+    expect(config.providers).toEqual(["github"]);
+    expect(signIn.status).toBe(302);
+  });
+
+  it("keeps the secrets out of every process a launcher starts except the ingress", () => {
+    const env = {
+      PATH: "/usr/bin",
+      OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
+      OH_CANVAS_GITHUB_CLIENT_SECRET: "gh-secret",
+      OH_CANVAS_GOOGLE_CLIENT_SECRET: "google-secret",
+      OH_CANVAS_AUTH_SIGNING_KEY: "{}",
+    };
+
+    expect(withoutAuthSecrets(env)).toEqual({
+      PATH: "/usr/bin",
+      OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
+    });
   });
 });
 

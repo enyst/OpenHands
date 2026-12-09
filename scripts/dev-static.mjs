@@ -74,6 +74,7 @@ import {
   getVSCodeAdvertiseArgs,
 } from "./dev-with-automation.mjs";
 import { applySessionKeyPolicy, bindHostArgs } from "./bind-host.mjs";
+import { withoutAuthSecrets } from "./canvas-auth/secrets.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -248,7 +249,10 @@ function spawnService(name, command, args, options = {}) {
     args,
     getProcessTreeSpawnOptions({
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, ...options.env },
+      // Only the ingress (member sign-in) may see the sign-in secrets.
+      env: options.authSecrets
+        ? { ...process.env, ...options.env }
+        : withoutAuthSecrets({ ...process.env, ...options.env }),
       cwd: options.cwd,
     }),
   );
@@ -557,6 +561,7 @@ function startIngress(config) {
         ...buildMarsWebEnv("ingress", config),
         ...buildCanvasAuthEnv("ingress", config),
       },
+      authSecrets: true,
     },
   );
 }

@@ -5,6 +5,39 @@
  * can carry a strict Content-Security-Policy with no inline script.
  */
 
+import translations from "./page-translations.json" with { type: "json" };
+
+// These pages are also served by the standalone host, before Canvas loads.
+export function pageLanguage(acceptLanguage = "") {
+  const preferred = acceptLanguage.split(",").map((entry) => {
+    const [tag, weight = "q=1"] = entry.trim().split(/\s*;\s*/);
+    const quality = /^q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/i.exec(weight);
+    return { tag, quality: quality ? Number(quality[1]) : 0 };
+  });
+  for (const { tag, quality } of preferred.sort(
+    (a, b) => b.quality - a.quality,
+  )) {
+    if (!quality) continue;
+    if (tag === "*") return "en";
+    try {
+      const locale = new Intl.Locale(tag);
+      if (locale.language === "zh") {
+        return locale.maximize().script === "Hant" ? "zh-TW" : "zh-CN";
+      }
+      if (locale.language === "ko") return "ko-KR";
+      if (locale.language === "nb" || locale.language === "nn") return "no";
+      if (Object.hasOwn(translations, locale.language)) return locale.language;
+    } catch {
+      // Ignore malformed language ranges and try the next preference.
+    }
+  }
+  return "en";
+}
+
+export function pageCopy(language) {
+  return translations[language];
+}
+
 export const PAGE_CSP =
   "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; " +
   "img-src 'self' https: data:; connect-src 'self'; form-action 'none'; " +
@@ -39,36 +72,40 @@ export const escapeHtml = (text) =>
   );
 
 /**
- * @param {{ providers: { id: string, label: string }[], guest: boolean, message?: string | null }} options
+ * @param {{ providers: { id: string, label: string }[], guest: boolean, language?: string, message?: string | null }} options
  */
-export function renderSignInPage({ providers, guest, message = null }) {
+export function renderSignInPage({
+  providers,
+  guest,
+  language = "en",
+  message = null,
+}) {
+  const copy = pageCopy(language);
   const buttons = providers
     .map(
       (p) =>
-        `<button type="button" data-provider="${escapeHtml(p.id)}">Sign in with ${escapeHtml(p.label)}</button>`,
+        `<button type="button" data-provider="${escapeHtml(p.id)}">${escapeHtml(copy.provider.replace("{provider}", () => p.label))}</button>`,
     )
     .join("\n");
   const guestBlock = guest
     ? `<div data-guest>
-<button type="button" data-guest-button>Look around as guest</button>
-<p class="note">A guest can read everything here, including every conversation and anything an agent printed, but cannot change anything.</p>
+<button type="button" data-guest-button>${copy.guest}</button>
+<p class="note">${copy.guestNote}</p>
 </div>`
     : "";
   const none =
-    providers.length === 0 && !guest
-      ? "<p>No sign-in method is configured on this host.</p>"
-      : "";
+    providers.length === 0 && !guest ? `<p>${copy.noMethod}</p>` : "";
   return `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Sign in to OpenHands</title>
+<html lang="${language}" dir="${language === "ar" ? "rtl" : "ltr"}">
+<head><meta charset="utf-8"><title>${copy.title}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <style>${STYLE}</style>
 </head>
 <body><main class="card">
-<h1>Sign in to OpenHands</h1>
-<p id="invite" hidden></p>
-<p id="error" class="error"${message ? "" : " hidden"}>${message ? escapeHtml(message) : ""}</p>
+<h1>${copy.title}</h1>
+<p id="invite" data-read="${escapeHtml(copy.inviteRead)}" data-write="${escapeHtml(copy.inviteWrite)}" hidden></p>
+<p id="error" data-fallback="${escapeHtml(copy.failed)}" class="error"${message ? "" : " hidden"}>${message ? escapeHtml(message) : ""}</p>
 ${buttons}
 ${guestBlock}
 ${none}
@@ -97,10 +134,10 @@ export const SIGN_IN_SCRIPT = String.raw`(function () {
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-OH-Auth": "1" },
       body: JSON.stringify(body || {}),
-    }).then(function (response) {
+    }).catch(function () { throw new Error(errorBox.dataset.fallback); }).then(function (response) {
       return response.json().catch(function () { return {}; }).then(function (data) {
         if (!response.ok) {
-          throw new Error((data && data.error && data.error.message) || "Sign-in failed. Try again.");
+          throw new Error((response.status < 500 && data && data.error && data.error.message) || errorBox.dataset.fallback);
         }
         return data;
       });
@@ -123,8 +160,11 @@ export const SIGN_IN_SCRIPT = String.raw`(function () {
     post("/auth/invites/peek", { invite: invite }).then(function (data) {
       var who = data.display && (data.display.login || data.display.name) || data.for_subject;
       var box = document.getElementById("invite");
-      box.textContent = "You are invited as a " + data.role + " member (" +
-        (data.for_provider === "github" ? "GitHub " : "Google ") + who + ").";
+      var template = data.role === "write" ? box.dataset.write : box.dataset.read;
+      var provider = data.for_provider === "github" ? "GitHub" : "Google";
+      box.textContent = template.replace("{account}", function () {
+        return who ? provider + " " + who : provider;
+      });
       box.hidden = false;
       buttons.forEach(function (b) {
         if (b.dataset.provider && b.dataset.provider !== data.for_provider) b.hidden = true;
@@ -151,18 +191,19 @@ export const SIGN_IN_SCRIPT = String.raw`(function () {
 `;
 
 /** What a browser sees when a provider's return cannot finish a sign-in. */
-export function renderCallbackError({ message, signInPath }) {
+export function renderCallbackError({ message, signInPath, language = "en" }) {
+  const copy = pageCopy(language);
   return `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Sign-in could not be completed</title>
+<html lang="${language}" dir="${language === "ar" ? "rtl" : "ltr"}">
+<head><meta charset="utf-8"><title>${copy.callbackTitle}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <style>${STYLE}</style>
 </head>
 <body><main class="card">
-<h1>Sign-in could not be completed</h1>
+<h1>${copy.callbackTitle}</h1>
 <p>${escapeHtml(message)}</p>
-<a class="button" href="${escapeHtml(signInPath)}">Back to sign-in</a>
+<a class="button" href="${escapeHtml(signInPath)}">${copy.back}</a>
 </main></body>
 </html>`;
 }

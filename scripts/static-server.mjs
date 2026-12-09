@@ -774,6 +774,8 @@ export function startStaticServer(config) {
       if (matchesAnyPrefix(url, noReferrerPrefixes)) {
         res.setHeader("Referrer-Policy", "no-referrer");
       }
+      // No backend gets the member session cookie.
+      auth?.stripSessionCookie(req);
       if (
         config.runtimeServicesInfo &&
         isServerInfoRequest(req) &&
@@ -818,6 +820,7 @@ export function startStaticServer(config) {
     const backend = route(req.url ?? "/");
     if (backend) {
       if (auth?.gateAgentServerUpgrade(req, socket)) return;
+      auth?.stripSessionCookie(req);
       proxy.proxyWebSocket(req, socket, head, backend);
       return;
     }
