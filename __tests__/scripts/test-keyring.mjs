@@ -7,7 +7,14 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -18,6 +25,9 @@ const fs = require("node:fs");
 const file = process.env.TEST_KEYRING_FILE;
 const load = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
 const [command, ...rest] = process.argv.slice(2);
+// Which sign-in secrets the caller let this tool inherit, for the tests.
+const inherited = Object.keys(process.env).filter((n) => /SECRET|SIGNING_KEY/.test(n) && n.startsWith("OH_CANVAS_"));
+if (inherited.length) fs.appendFileSync(file + ".inherited", inherited.join("\\n") + "\\n");
 if (command === "--version") { console.log("secret-tool 0.0 (test keyring)"); process.exit(0); }
 const args = rest.filter((a) => !a.startsWith("--label="));
 const attrs = {};
@@ -61,6 +71,11 @@ export function createTestKeyring() {
       },
     );
   return {
+    /** Sign-in secret variable names any call of the tool inherited. */
+    inherited: () =>
+      existsSync(`${file}.inherited`)
+        ? readFileSync(`${file}.inherited`, "utf8").split("\n").filter(Boolean)
+        : [],
     /** The store the host reads, as the real Secret Service code drives it. */
     keyring: createSecretServiceStore({ run }),
     /**

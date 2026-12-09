@@ -68,6 +68,7 @@ import {
   authStateDir,
   dropAuthSecrets,
   missingKeyringReason,
+  SIGNING_KEY_ENV_NAME,
 } from "./secrets.mjs";
 import {
   GUEST_ID,
@@ -277,6 +278,12 @@ export function mountCanvasAuth({
   secretStore = null,
   log = (message) => console.warn(`[canvas-auth] ${message}`),
 } = {}) {
+  // Before anything else runs, and so before any keyring tool inherits this
+  // process's environment: keep the signing-key override for this process
+  // only, and take every auth secret out of the environment itself.
+  const signingKey = env[SIGNING_KEY_ENV_NAME];
+  dropAuthSecrets(env);
+  if (env !== process.env) dropAuthSecrets(process.env);
   const config = resolveAuthConfig({ env, host, port, basePath });
   if (!config) return null;
   const legacyKey =
@@ -284,8 +291,8 @@ export function mountCanvasAuth({
     env.LOCAL_BACKEND_API_KEY?.trim() ||
     env.SESSION_API_KEY?.trim() ||
     null;
-  const auth = createCanvasAuth({
-    env,
+  return createCanvasAuth({
+    env: signingKey ? { ...env, [SIGNING_KEY_ENV_NAME]: signingKey } : env,
     config,
     sessionApiKey: legacyKey,
     fetchImpl,
@@ -293,9 +300,6 @@ export function mountCanvasAuth({
     secretStore,
     log,
   });
-  // Nothing this process runs later (secret-tool, say) inherits them.
-  dropAuthSecrets(env);
-  return auth;
 }
 
 /**

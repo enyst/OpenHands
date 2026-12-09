@@ -23,7 +23,7 @@ import {
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const SCOPE_WRITE = "api";
 export const SCOPE_READ = "api:read";
-const SIGNING_KEY_ACCOUNT = "canvas-auth-signing-key";
+export const SIGNING_KEY_ACCOUNT = "canvas-auth-signing-key";
 
 const b64url = (value) => Buffer.from(value).toString("base64url");
 

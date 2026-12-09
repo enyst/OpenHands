@@ -74,7 +74,7 @@ import {
   getVSCodeAdvertiseArgs,
 } from "./dev-with-automation.mjs";
 import { applySessionKeyPolicy, bindHostArgs } from "./bind-host.mjs";
-import { withoutAuthSecrets } from "./canvas-auth/secrets.mjs";
+import { takeAuthSecrets, withoutAuthSecrets } from "./canvas-auth/secrets.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -249,10 +249,9 @@ function spawnService(name, command, args, options = {}) {
     args,
     getProcessTreeSpawnOptions({
       stdio: ["ignore", "pipe", "pipe"],
-      // Only the ingress (member sign-in) may see the sign-in secrets.
-      env: options.authSecrets
-        ? { ...process.env, ...options.env }
-        : withoutAuthSecrets({ ...process.env, ...options.env }),
+      // No auth secret is inherited; only what a service is given explicitly
+      // (the ingress: the signing-key override) reaches it.
+      env: { ...withoutAuthSecrets(process.env), ...options.env },
       cwd: options.cwd,
     }),
   );
@@ -560,8 +559,8 @@ function startIngress(config) {
       env: {
         ...buildMarsWebEnv("ingress", config),
         ...buildCanvasAuthEnv("ingress", config),
+        ...canvasAuthSecrets,
       },
-      authSecrets: true,
     },
   );
 }
@@ -642,7 +641,12 @@ function printBanner(config) {
 // Main
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** What only the ingress (member sign-in) is given back; set in main(). */
+let canvasAuthSecrets = {};
+
 async function main() {
+  // First: no tool this launcher runs inherits a sign-in secret.
+  canvasAuthSecrets = takeAuthSecrets(process.env);
   const args = parseArgs();
   const config = await buildConfig(args);
 

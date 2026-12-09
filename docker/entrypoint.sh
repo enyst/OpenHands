@@ -603,6 +603,16 @@ trap cleanup EXIT
 trap 'exit 0' SIGINT SIGTERM
 # <<< docker-exit-status
 
+# >>> canvas-auth-secrets: extracted by the regression test below.
+# Member sign-in secrets never reach the agent-server or automation. The
+# provider client secrets are read only from the OS keyring, so the old
+# variables are dropped; the signing-key override goes to the static server
+# (the token issuer) alone.
+unset OH_CANVAS_GITHUB_CLIENT_SECRET OH_CANVAS_GOOGLE_CLIENT_SECRET
+CANVAS_AUTH_SIGNING_KEY="${OH_CANVAS_AUTH_SIGNING_KEY:-}"
+unset OH_CANVAS_AUTH_SIGNING_KEY
+# <<< canvas-auth-secrets
+
 # ── 1. Start Agent Server ────────────────────────────────────────────────────
 log "Starting agent-server on port $AGENT_SERVER_PORT..."
 
@@ -765,7 +775,8 @@ if [ "${AGENT_CANVAS_ALLOW_LAN_SESSION_KEY:-false}" = "true" ]; then
 fi
 # <<< docker-session-key-policy
 # Pass the key in the child environment, not its process arguments.
-SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs \
+OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" \
+  SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs \
   --port "$PORT" \
   --host "$STATIC_SERVER_BIND_HOST" \
   "${STATIC_SERVER_SESSION_KEY_ARGS[@]}" \

@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { spawnSync } from "node:child_process";
-import { createPublicKey, verify } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { createServer, type Server } from "node:http";
@@ -22,7 +22,10 @@ import {
   resolveAuthConfig,
   safeReturnPath,
 } from "../../scripts/canvas-auth/index.mjs";
-import { withoutAuthSecrets } from "../../scripts/canvas-auth/secrets.mjs";
+import {
+  takeAuthSecrets,
+  withoutAuthSecrets,
+} from "../../scripts/canvas-auth/secrets.mjs";
 import { openMemberStore } from "../../scripts/canvas-auth/store.mjs";
 import {
   createEncryptedFileStore,
@@ -1136,7 +1139,7 @@ describe("provider secrets", () => {
     expect(config.providers).toEqual(["google"]);
     expect(none.providers).toEqual([]);
     expect(messages.join("\n")).toMatch(
-      /github sign-in is off: no canvas-auth-github-client-secret entry/,
+      /github sign-in is off: entry missing in Secret Service/,
     );
   });
 
@@ -1182,10 +1185,109 @@ describe("provider secrets", () => {
       expect(testKeyring.keyring.read("canvas-auth-github-client-secret")).toBe(
         "a-client-secret",
       );
+      expect(status.status).toBe(1);
       expect(status.stdout).toMatch(/github-client-secret .*: stored/);
-      expect(status.stdout).toMatch(
-        /google-client-secret .*: no canvas-auth-google-client-secret entry/,
+      expect(status.stdout).toMatch(/google-client-secret .*: entry missing/);
+      expect(run(testKeyring.env, ["set", "google-client-secret"]).status).toBe(
+        0,
       );
+      expect(run(testKeyring.env, ["status"]).status).toBe(0);
+    },
+  );
+
+  it("logs a fixed reason when the keyring refuses, never the keyring tool's own words", async () => {
+    const messages: string[] = [];
+    const refusing = {
+      ...createTestKeyring().keyring,
+      read(): string | null {
+        throw new Error("Secret Service refused to read: leaked-bytes-123");
+      },
+    };
+
+    const host = await startHost(
+      {},
+      { keyring: refusing, log: (m) => messages.push(m) },
+    );
+    const config = await (await fetch(`${host.origin}/auth/config`)).json();
+
+    expect(config.providers).toEqual([]);
+    expect(messages.join("\n")).toMatch(
+      /github sign-in is off: keyring refused access/,
+    );
+    expect(messages.join("\n")).not.toContain("leaked-bytes-123");
+  });
+
+  it("gives a launcher's sign-in secrets back to the ingress alone", () => {
+    const launcherEnv: Record<string, string | undefined> = {
+      PATH: "/usr/bin",
+      OH_CANVAS_GITHUB_CLIENT_SECRET: "retired",
+      OH_CANVAS_AUTH_SIGNING_KEY: "{}",
+    };
+
+    const forIngress = takeAuthSecrets(launcherEnv);
+
+    expect(launcherEnv).toEqual({ PATH: "/usr/bin" });
+    expect(forIngress).toEqual({ OH_CANVAS_AUTH_SIGNING_KEY: "{}" });
+  });
+
+  // A real ingress process, so the order is what is tested: secrets leave the
+  // environment before the first keyring tool runs.
+  it.runIf(process.platform === "linux")(
+    "lets no keyring tool the ingress runs inherit a sign-in secret, and still honours the signing-key override",
+    async () => {
+      const testKeyring = createTestKeyring();
+      testKeyring.keyring.write(
+        "canvas-auth-github-client-secret",
+        STAND_IN_CLIENT_SECRET,
+      );
+      const { privateKey } = generateKeyPairSync("ec", {
+        namedCurve: "P-384",
+      });
+      const jwk = privateKey.export({ format: "jwk" });
+      const port = 20000 + Math.floor(Math.random() * 20000);
+      const ingress = spawn(
+        process.execPath,
+        [
+          join(process.cwd(), "scripts/ingress.mjs"),
+          "--port",
+          String(port),
+          "--default",
+          "http://127.0.0.1:9",
+        ],
+        {
+          stdio: "ignore",
+          env: {
+            ...process.env,
+            ...testKeyring.env,
+            OH_CANVAS_AUTH: "members",
+            OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(join(tmpdir(), "ia-")),
+            OH_CANVAS_SEED_MEMBERS: `github:${ENGEL.id}:write`,
+            OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
+            OH_CANVAS_GOOGLE_CLIENT_ID: "google-client",
+            OH_CANVAS_GITHUB_CLIENT_SECRET: "retired-github",
+            OH_CANVAS_GOOGLE_CLIENT_SECRET: "retired-google",
+            OH_CANVAS_AUTH_SIGNING_KEY: JSON.stringify(jwk),
+          },
+        },
+      );
+      try {
+        let config: { providers: string[] } | null = null;
+        for (let i = 0; i < 100 && !config; i += 1) {
+          config = await fetch(`http://127.0.0.1:${port}/auth/config`)
+            .then((r) => r.json())
+            .catch(() => null);
+          if (!config) await new Promise((r) => setTimeout(r, 50));
+        }
+        const jwks = await (
+          await fetch(`http://127.0.0.1:${port}/auth/jwks.json`)
+        ).json();
+
+        expect(config?.providers).toEqual(["github"]);
+        expect(jwks.keys[0].x).toBe(jwk.x);
+        expect(testKeyring.inherited()).toEqual([]);
+      } finally {
+        ingress.kill();
+      }
     },
   );
 });
