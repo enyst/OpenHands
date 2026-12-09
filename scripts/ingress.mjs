@@ -182,12 +182,14 @@ export function startIngress(config) {
   const route = createRouter(config.routes, config.defaultBackend);
   const proxy = createProxyHandlers({ label: `ingress:${config.port}` });
   const uninstallDiagnostics = proxy.installDiagnostics();
+  // Member sign-in (OH_CANVAS_AUTH=members); see scripts/canvas-auth/index.mjs.
+  // Mounted before the bridge: it takes the sign-in secrets out of this
+  // process's environment before anything runs a tool.
+  const auth = mountCanvasAuth({ host, port: config.port });
   // DigitalOcean Managed Agents for the browser: with MARS_WEB=1, host the MARS
   // bridge and proxies to sessions' tunnel listeners, behind the session key
   // (MARS_WEB_KEY; dev-with-automation passes the stack's key).
   const marsWeb = mountMarsWebBridge({ host });
-  // Member sign-in (OH_CANVAS_AUTH=members); see scripts/canvas-auth/index.mjs.
-  const auth = mountCanvasAuth({ host, port: config.port });
   const prefixedRoute = createRouter(config.routes);
   // Only the agent-server gets a member's token: other routed upstreams (the
   // editor on its own port, custom routes) get the request without it.

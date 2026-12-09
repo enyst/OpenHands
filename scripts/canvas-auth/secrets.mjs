@@ -1,72 +1,117 @@
 #!/usr/bin/env node
 /**
- * The member sign-in secrets: the GitHub and Google OAuth client secrets and
- * the token signing key. A real host keeps them in the Canvas host's secret
- * store (scripts/mars-secret-store.mjs, the one that already keeps the
- * DigitalOcean sign-ins): the Secret Service through `secret-tool` on Linux,
- * the Keychain on macOS, else a file encrypted with `OH_SECRET_KEY`.
+ * The GitHub and Google OAuth client secrets live in the operating system's
+ * keyring and nowhere else: the macOS Keychain, or the Secret Service through
+ * `secret-tool` on Linux (scripts/mars-secret-store.mjs drives both). Not the
+ * environment, not the encrypted secrets file, not memory. With no keyring,
+ * or no readable entry, that provider's sign-in stays off; each provider is
+ * checked on its own.
  *
- * Each secret also has an environment variable. It wins when set, so
- * development and the stand-in tests need no keyring, but nothing the host
- * starts may inherit it: launchers pass children `withoutAuthSecrets(env)`.
- *
- * Store a secret (the value comes on stdin, never on the command line):
+ * Store or check a secret (the value comes on stdin, never on the command
+ * line):
  *
  *   node scripts/canvas-auth/secrets.mjs set github-client-secret
  *   node scripts/canvas-auth/secrets.mjs set google-client-secret
  *   node scripts/canvas-auth/secrets.mjs status
  *
- * Run it as the user the Canvas host runs as, with the same environment
- * (`DBUS_SESSION_BUS_ADDRESS` for the Secret Service, or `OH_SECRET_KEY` and
- * `OH_CANVAS_AUTH_STATE_DIR` for the encrypted file), so it opens the same
- * store the host will read.
+ * Run it as the user the Canvas host runs as, in the same session, so it
+ * reaches the keyring the host will read. On Linux that means the same
+ * `DBUS_SESSION_BUS_ADDRESS` and an unlocked keyring.
+ *
+ * The token signing key is not one of these: the host makes it itself and
+ * keeps it in its usual secret store (tokens.mjs). `set signing-key` pins
+ * one there; `status` exits 1 when any lookup fails.
  */
 
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { openSecretStore } from "../mars-secret-store.mjs";
+import { openOsKeychain, openSecretStore } from "../mars-secret-store.mjs";
+import { SIGNING_KEY_ACCOUNT } from "./tokens.mjs";
 
-/** Secret-store account and environment override for each secret. */
-export const AUTH_SECRETS = {
-  "github-client-secret": {
-    account: "canvas-auth-github-client-secret",
-    envName: "OH_CANVAS_GITHUB_CLIENT_SECRET",
-  },
-  "google-client-secret": {
-    account: "canvas-auth-google-client-secret",
-    envName: "OH_CANVAS_GOOGLE_CLIENT_SECRET",
-  },
-  "signing-key": {
-    account: "canvas-auth-signing-key",
-    envName: "OH_CANVAS_AUTH_SIGNING_KEY",
-  },
+/** Keyring account for each provider's client secret. */
+export const PROVIDER_SECRETS = {
+  github: "canvas-auth-github-client-secret",
+  google: "canvas-auth-google-client-secret",
 };
+
+/** Retired: the provider client secrets are never read from the environment. */
+const RETIRED_SECRET_ENV_NAMES = [
+  "OH_CANVAS_GITHUB_CLIENT_SECRET",
+  "OH_CANVAS_GOOGLE_CLIENT_SECRET",
+];
+
+/** Kept by the auth-owning process alone: a pinned token signing key. */
+export const SIGNING_KEY_ENV_NAME = "OH_CANVAS_AUTH_SIGNING_KEY";
 
 /** The environment a child process gets: the same, minus every auth secret. */
 export function withoutAuthSecrets(env) {
   const copy = { ...env };
-  for (const { envName } of Object.values(AUTH_SECRETS)) delete copy[envName];
+  dropAuthSecrets(copy);
   return copy;
 }
 
 /**
- * A secret's value and where it came from: the environment first, then the
- * store. `{ value: null, source: null }` when neither has it.
- *
- * @param {keyof typeof AUTH_SECRETS} name
- * @param {{ env: Record<string, string | undefined>, secretStore: { read: (account: string) => string | null, label?: string } }} options
+ * For a launcher: take every auth secret out of `env` (its own
+ * `process.env`) and return what the sign-in process alone should be given
+ * back in its spawn environment: the signing-key override, if set.
  */
-export function readAuthSecret(name, { env, secretStore }) {
-  const { account, envName } = AUTH_SECRETS[name];
-  const fromEnv = env[envName]?.trim();
-  if (fromEnv) return { value: fromEnv, source: envName };
-  const stored = secretStore.read(account)?.trim();
-  if (stored) {
-    return { value: stored, source: secretStore.label ?? "secret store" };
+export function takeAuthSecrets(env) {
+  const signingKey = env[SIGNING_KEY_ENV_NAME];
+  dropAuthSecrets(env);
+  return signingKey ? { [SIGNING_KEY_ENV_NAME]: signingKey } : {};
+}
+
+/**
+ * Remove every auth secret from `env` in place. A launcher calls it on its
+ * own `process.env` first thing, after keeping what the sign-in process
+ * needs, so no tool it runs (secret-tool included) inherits a secret.
+ */
+export function dropAuthSecrets(env) {
+  for (const name of [...RETIRED_SECRET_ENV_NAMES, SIGNING_KEY_ENV_NAME]) {
+    delete env[name];
   }
-  return { value: null, source: null };
+}
+
+/**
+ * Why this host has no keyring, in words that say what to fix.
+ *
+ * @param {{ env?: Record<string, string | undefined>, platform?: string }} [options]
+ */
+export function missingKeyringReason({
+  env = process.env,
+  platform = process.platform,
+} = {}) {
+  if (platform === "darwin") {
+    return "the macOS Keychain tool /usr/bin/security is missing.";
+  }
+  if (platform === "linux") {
+    return env.DBUS_SESSION_BUS_ADDRESS
+      ? "secret-tool is not installed (Debian/Ubuntu: apt install libsecret-tools, plus a Secret Service such as gnome-keyring)."
+      : "there is no D-Bus session (DBUS_SESSION_BUS_ADDRESS is unset). Run the host in a session with an unlocked Secret Service, e.g. gnome-keyring-daemon --unlock --components=secrets.";
+  }
+  return `there is no supported keyring on ${platform}.`;
+}
+
+/**
+ * A provider's client secret from the keyring, or a fixed reason there is
+ * none. Never the keyring tool's own error text: it is not ours to log.
+ *
+ * @param {keyof typeof PROVIDER_SECRETS} provider
+ * @param {{ read: (account: string) => string | null } | null} keyring
+ * @returns {{ value: string } | { value: null, reason: string }}
+ */
+export function readProviderSecret(provider, keyring) {
+  if (!keyring) return { value: null, reason: "no keyring" };
+  let value;
+  try {
+    value = keyring.read(PROVIDER_SECRETS[provider])?.trim();
+  } catch {
+    return { value: null, reason: "keyring refused access" };
+  }
+  return value ? { value } : { value: null, reason: "entry missing" };
 }
 
 /** Where the host keeps its auth state; matches resolveAuthConfig. */
@@ -84,40 +129,98 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8").trim();
 }
 
+const SET_NAMES = {
+  "github-client-secret": "github",
+  "google-client-secret": "google",
+};
+
 async function main(argv) {
+  // Values come on stdin; nothing this command runs inherits a sign-in secret.
+  dropAuthSecrets(process.env);
+  const keyring = openOsKeychain({ env: process.env, exists: existsSync });
+  const out = console.log;
+  const err = console.error;
   const [command, name] = argv;
-  const store = openSecretStore({
-    env: process.env,
-    dir: authStateDir(process.env),
-  });
-  if (command === "status") {
-    console.log(`store: ${store.label}`);
-    for (const [secret, { account }] of Object.entries(AUTH_SECRETS)) {
-      const present = Boolean(store.read(account));
-      console.log(`${secret} (${account}): ${present ? "stored" : "missing"}`);
-    }
-    return 0;
+  const known =
+    command === "status" ||
+    (command === "set" && (name in SET_NAMES || name === "signing-key"));
+  if (!known) {
+    err(
+      `usage: secrets.mjs status | set <${[...Object.keys(SET_NAMES), "signing-key"].join("|")}>`,
+    );
+    return 2;
   }
-  if (command === "set" && name && name in AUTH_SECRETS) {
+  // The signing key is not a provider secret: it lives in the host's usual
+  // secret store (keyring, else the OH_SECRET_KEY file), as tokens.mjs reads it.
+  const hostStore = () =>
+    openSecretStore({ env: process.env, dir: authStateDir(process.env) });
+  if (command === "status") {
+    let failed = !keyring;
+    out(
+      keyring
+        ? `keyring: ${keyring.label}`
+        : `No keyring: ${missingKeyringReason()}`,
+    );
+    for (const provider of /** @type {const} */ (["github", "google"])) {
+      const found = readProviderSecret(provider, keyring);
+      if (!found.value) failed = true;
+      out(
+        `${provider}-client-secret (${PROVIDER_SECRETS[provider]}): ${
+          found.value ? "stored" : found.reason
+        }`,
+      );
+    }
+    const store = hostStore();
+    let signingKey;
+    try {
+      signingKey = store.read(SIGNING_KEY_ACCOUNT)
+        ? "stored"
+        : "entry missing (the host makes one)";
+    } catch {
+      signingKey = "store refused access";
+      failed = true;
+    }
+    out(
+      `signing-key (${SIGNING_KEY_ACCOUNT}): ${signingKey} in ${store.label}`,
+    );
+    return failed ? 1 : 0;
+  }
+  const value = await readStdin();
+  if (!value) {
+    err("Give the value on stdin.");
+    return 1;
+  }
+  if (name === "signing-key") {
+    const store = hostStore();
     if (!store.isPersistent) {
-      console.error(
-        "No persistent secret store here: start a Secret Service session (DBUS_SESSION_BUS_ADDRESS) or set OH_SECRET_KEY.",
+      err(
+        "No persistent secret store: start a keyring session or set OH_SECRET_KEY.",
       );
       return 1;
     }
-    const value = await readStdin();
-    if (!value) {
-      console.error("Give the value on stdin.");
+    try {
+      store.write(SIGNING_KEY_ACCOUNT, value);
+    } catch {
+      err(`${store.label} refused to save the signing key.`);
       return 1;
     }
-    store.write(AUTH_SECRETS[name].account, value);
-    console.log(`${name} stored in ${store.label}.`);
+    out(`signing-key stored in ${store.label}.`);
     return 0;
   }
-  console.error(
-    `usage: secrets.mjs status | set <${Object.keys(AUTH_SECRETS).join("|")}>`,
-  );
-  return 2;
+  if (!keyring) {
+    err(`No keyring: ${missingKeyringReason()}`);
+    return 1;
+  }
+  try {
+    keyring.write(PROVIDER_SECRETS[SET_NAMES[name]], value);
+  } catch {
+    err(
+      `${keyring.label} refused to save ${name}. Is the keyring unlocked for this user?`,
+    );
+    return 1;
+  }
+  out(`${name} stored in ${keyring.label}.`);
+  return 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

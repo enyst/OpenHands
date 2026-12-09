@@ -99,7 +99,7 @@ import {
   isLoopbackBind,
   resolveBindHost,
 } from "./bind-host.mjs";
-import { withoutAuthSecrets } from "./canvas-auth/secrets.mjs";
+import { takeAuthSecrets, withoutAuthSecrets } from "./canvas-auth/secrets.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -740,10 +740,9 @@ function spawnService(name, command, args, options = {}) {
     args,
     getProcessTreeSpawnOptions({
       stdio: ["ignore", "pipe", "pipe"],
-      // Only the ingress (member sign-in) may see the sign-in secrets.
-      env: options.authSecrets
-        ? { ...process.env, ...options.env }
-        : withoutAuthSecrets({ ...process.env, ...options.env }),
+      // No auth secret is inherited; only what a service is given explicitly
+      // (the ingress: the signing-key override) reaches it.
+      env: { ...withoutAuthSecrets(process.env), ...options.env },
       cwd: options.cwd,
     }),
   );
@@ -1548,8 +1547,8 @@ function startIngress(config, { onUnexpectedExit } = {}) {
       env: {
         ...buildMarsWebEnv("ingress", config),
         ...buildCanvasAuthEnv("ingress", config),
+        ...canvasAuthSecrets,
       },
-      authSecrets: true,
       onUnexpectedExit,
     },
   );
@@ -1837,7 +1836,12 @@ function printBanner(config) {
   fileLog("info", summary.join("\n"));
 }
 
+/** What only the ingress (member sign-in) is given back; set in main(). */
+let canvasAuthSecrets = {};
+
 async function main(options = {}) {
+  // First: no tool this launcher runs inherits a sign-in secret.
+  canvasAuthSecrets = takeAuthSecrets(process.env);
   const {
     bannerTitle = "Agent Canvas + Automation Development Stack",
     startAgentServer: startAgentServerOverride,

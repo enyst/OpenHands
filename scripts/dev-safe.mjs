@@ -28,6 +28,7 @@ import {
 // (dev-with-automation.mjs and tests still import it from here).
 import { buildRuntimeServicesInfo } from "./runtime-services-info.mjs";
 import { fileLog, stripAnsi } from "./logger.mjs";
+import { dropAuthSecrets } from "./canvas-auth/secrets.mjs";
 
 // ── Centralized config (single source of truth for versions, ports, etc.) ───
 const __dev_safe_dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1251,6 +1252,8 @@ function spawnProcess(command, args, options = {}) {
 }
 
 async function main() {
+  // First: this stack runs no member sign-in, so no process gets its secrets.
+  dropAuthSecrets(process.env);
   console.log("Starting isolated agent-server + frontend dev stack...");
   fileLog("info", "Starting isolated agent-server + frontend dev stack...");
   validateFrontendDependencies();

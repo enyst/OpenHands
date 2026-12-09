@@ -11,7 +11,7 @@
 
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 
-import { readAuthSecret } from "./secrets.mjs";
+import { readProviderSecret } from "./secrets.mjs";
 
 const FETCH_TIMEOUT_MS = 10_000;
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
@@ -305,40 +305,42 @@ export function createGoogleProvider({
 }
 
 /**
- * The providers this host offers: a provider is on when both its client ID
- * and secret are set.
- */
-/**
- * The providers this host offers: each needs a client id (environment) and
- * a client secret (environment in development, else the secret store; see
- * secrets.mjs).
+ * The providers this host offers. Each needs its client id (environment) and
+ * its client secret, read from the OS keyring only (see secrets.mjs); a
+ * provider whose secret is missing or unreadable stays off, the others are
+ * unaffected.
  *
  * @param {Record<string, string | undefined>} env
- * @param {{ fetchImpl?: typeof fetch, secretStore?: { read: (account: string) => string | null, label?: string } | null, log?: (m: string) => void }} [options]
+ * @param {{ fetchImpl?: typeof fetch, keyring?: { read: (account: string) => string | null, label?: string } | null, keyringMissing?: string, log?: (m: string) => void }} [options]
  */
 export function resolveProviders(
   env,
-  { fetchImpl = globalThis.fetch, secretStore = null, log = () => {} } = {},
+  {
+    fetchImpl = globalThis.fetch,
+    keyring = null,
+    keyringMissing = "there is no keyring.",
+    log = () => {},
+  } = {},
 ) {
   const providers = new Map();
-  const noStore = { read: () => null };
-  const clientSecret = (id, name) => {
+  /** @param {"github" | "google"} id */
+  const credentials = (id) => {
     const clientId = env[`OH_CANVAS_${id.toUpperCase()}_CLIENT_ID`]?.trim();
     if (!clientId) return null;
-    const { value, source } = readAuthSecret(name, {
-      env,
-      secretStore: secretStore ?? noStore,
-    });
-    if (!value) {
+    if (!keyring) {
+      log(`${id} sign-in is off: ${keyringMissing}`);
+      return null;
+    }
+    const secret = readProviderSecret(id, keyring);
+    if (!secret.value) {
       log(
-        `${id} sign-in is off: OH_CANVAS_${id.toUpperCase()}_CLIENT_ID is set but no client secret is stored (secrets.mjs set ${name}).`,
+        `${id} sign-in is off: ${secret.reason} in ${keyring.label ?? "the keyring"} (node scripts/canvas-auth/secrets.mjs set ${id}-client-secret).`,
       );
       return null;
     }
-    log(`${id} client secret from ${source}.`);
-    return { clientId, clientSecret: value };
+    return { clientId, clientSecret: secret.value };
   };
-  const github = clientSecret("github", "github-client-secret");
+  const github = credentials("github");
   if (github) {
     providers.set(
       "github",
@@ -349,7 +351,7 @@ export function resolveProviders(
       }),
     );
   }
-  const google = clientSecret("google", "google-client-secret");
+  const google = credentials("google");
   if (google) {
     providers.set(
       "google",

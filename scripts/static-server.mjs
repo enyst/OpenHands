@@ -732,6 +732,16 @@ export function startStaticServer(config) {
   const staticMiddleware = createStaticMiddleware(dirAbs);
 
   const uninstallDiagnostics = proxy.installDiagnostics();
+  // Member sign-in (OH_CANVAS_AUTH=members): /auth/*, a sign-in gate on page
+  // navigations, and the role check in front of the automation service.
+  // Mounted first: it takes the sign-in secrets out of this process's
+  // environment before anything (the bridge's keyring probe) runs a tool.
+  const auth = mountCanvasAuth({
+    host,
+    port: config.port,
+    basePath,
+    sessionApiKey: config.sessionApiKey || null,
+  });
   // DigitalOcean Managed Agents for the browser: with MARS_WEB=1, host the MARS
   // bridge and proxies to sessions' tunnel listeners, behind the session key
   // (see mars-web-bridge.mjs). Deliberately `config.sessionApiKey`, not
@@ -743,14 +753,6 @@ export function startStaticServer(config) {
     host,
     sessionApiKey: config.sessionApiKey || null,
     basePath,
-  });
-  // Member sign-in (OH_CANVAS_AUTH=members): /auth/*, a sign-in gate on page
-  // navigations, and the role check in front of the automation service.
-  const auth = mountCanvasAuth({
-    host,
-    port: config.port,
-    basePath,
-    sessionApiKey: config.sessionApiKey || null,
   });
 
   const server = createServer((req, res) => {
