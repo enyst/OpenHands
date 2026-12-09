@@ -9,7 +9,8 @@ import { MEMBERS_QUERY_KEYS } from "#/hooks/query/query-keys";
 /**
  * Changes to members and invites. Each reads the list again when it settles,
  * whether the host took the change or refused it, so the page always shows
- * the host's state rather than a guess.
+ * the host's state rather than a guess. A refusal is toasted with the host's
+ * own reason by the query client, unless the form shows it in place.
  */
 function useInvalidateMembers() {
   const queryClient = useQueryClient();
@@ -40,6 +41,8 @@ export const useCreateInvite = () => {
     mutationFn: (invite: CreateInviteRequest) =>
       membersService.createInvite(invite),
     onSettled: invalidate,
+    // The invite form says why in place.
+    meta: { disableToast: true },
   });
 };
 

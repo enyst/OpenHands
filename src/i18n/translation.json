@@ -49445,24 +49445,6 @@
     "ca": "Vols tancar la sessió de {{name}} a tots els dispositius?",
     "id": "Keluarkan {{name}} dari semua perangkat?"
   },
-  "MEMBERS$LAST_WRITER": {
-    "en": "At least one active member must keep write access.",
-    "ja": "少なくとも1人の有効なメンバーが書き込みアクセス権を持っている必要があります。",
-    "zh-CN": "至少需要一名活跃成员保留写入权限。",
-    "zh-TW": "至少需要一名有效成員保留寫入權限。",
-    "ko-KR": "활성 멤버 중 최소 한 명은 쓰기 권한을 유지해야 합니다.",
-    "no": "Minst ett aktivt medlem må beholde skrivetilgang.",
-    "it": "Almeno un membro attivo deve mantenere l'accesso in scrittura.",
-    "pt": "Pelo menos um membro ativo precisa manter o acesso de escrita.",
-    "es": "Al menos un miembro activo debe conservar el acceso de escritura.",
-    "ar": "يجب أن يحتفظ عضو نشط واحد على الأقل بصلاحية الكتابة.",
-    "fr": "Au moins un membre actif doit conserver l'accès en écriture.",
-    "tr": "En az bir etkin üye yazma erişimini korumalıdır.",
-    "de": "Mindestens ein aktives Mitglied muss Schreibzugriff behalten.",
-    "uk": "Принаймні один активний учасник має зберегти доступ на запис.",
-    "ca": "Almenys un membre actiu ha de conservar l'accés d'escriptura.",
-    "id": "Setidaknya satu anggota aktif harus tetap memiliki akses tulis."
-  },
   "MEMBERS$INVITE_TITLE": {
     "en": "Invite someone",
     "ja": "招待する",

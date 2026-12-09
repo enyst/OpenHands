@@ -11,7 +11,6 @@ import type {
   CurrentMember,
   Member,
 } from "#/api/members-service/members-service.types";
-import * as ToastHandlers from "#/utils/custom-toast-handlers";
 
 const writer: CurrentMember = {
   id: "m-ada",
@@ -61,12 +60,7 @@ const rowFor = (name: string) =>
     .find((row) => within(row).queryByText(name))!;
 
 describe("Members settings", () => {
-  let errorToast: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
-    errorToast = vi
-      .spyOn(ToastHandlers, "displayErrorToast")
-      .mockImplementation(() => {});
     vi.spyOn(membersService, "listInvites").mockResolvedValue([]);
   });
 
@@ -108,7 +102,7 @@ describe("Members settings", () => {
     ).toBeDisabled();
   });
 
-  it("lets a write member change anyone's access, and explains the last-writer refusal", async () => {
+  it("lets a write member change anyone's access, and shows the host's state after a refusal", async () => {
     vi.spyOn(membersService, "getCurrentMember").mockResolvedValue(writer);
     vi.spyOn(membersService, "listMembers").mockResolvedValue([ada, grace]);
     const update = vi
@@ -128,13 +122,12 @@ describe("Members settings", () => {
     );
     expect(update).toHaveBeenCalledWith("m-grace", { role: "read" });
 
-    await user.selectOptions(
-      within(rowFor("Ada")).getByTestId("member-role-select"),
-      "read",
-    );
-    await waitFor(() =>
-      expect(errorToast).toHaveBeenCalledWith("MEMBERS$LAST_WRITER"),
-    );
+    // The host refuses to lower the last writer; the list is read again,
+    // so the select goes back to what the host holds.
+    const adaRole = within(rowFor("Ada")).getByTestId("member-role-select");
+    await user.selectOptions(adaRole, "read");
+    expect(update).toHaveBeenLastCalledWith("m-ada", { role: "read" });
+    await waitFor(() => expect(adaRole).toHaveValue("write"));
   });
 
   it("disables a member and signs them out everywhere only after confirming", async () => {

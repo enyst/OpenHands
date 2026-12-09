@@ -20,6 +20,8 @@ export const useMembers = (enabled = true) =>
     queryKey: MEMBERS_QUERY_KEYS.list,
     queryFn: () => membersService.listMembers(),
     enabled,
+    // The page says so in place.
+    meta: { disableToast: true },
     // "Signed in now" goes stale as sessions start and end elsewhere.
     refetchInterval: 1000 * 30,
   });
@@ -40,4 +42,6 @@ export const useGitHubUserLookup = (login: string | null) =>
     enabled: !!login,
     staleTime: 1000 * 60 * 5,
     retry: false,
+    // The invite form says so in place.
+    meta: { disableToast: true },
   });

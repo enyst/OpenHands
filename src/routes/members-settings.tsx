@@ -5,7 +5,6 @@ import type {
   Member,
   MemberRole,
 } from "#/api/members-service/members-service.types";
-import { MembersServiceError } from "#/api/members-service/members-service.api";
 import { InviteForm } from "#/components/features/settings/members-settings/invite-form";
 import {
   InviteList,
@@ -26,7 +25,6 @@ import {
 } from "#/hooks/query/use-members";
 import { I18nKey } from "#/i18n/declaration";
 import { Typography } from "#/ui/typography";
-import { displayErrorToast } from "#/utils/custom-toast-handlers";
 import { extensionModuleEmptyStateClassName } from "#/utils/extension-module-card-classes";
 import {
   settingsListScrollContainerClassName,
@@ -62,29 +60,17 @@ export function MembersSettingsScreen() {
   const [confirmation, setConfirmation] =
     React.useState<PendingConfirmation | null>(null);
 
-  const showError = (error: unknown) => {
-    if (error instanceof MembersServiceError && error.code === "last_writer") {
-      displayErrorToast(t(I18nKey.MEMBERS$LAST_WRITER));
-      return;
-    }
-    displayErrorToast(error instanceof Error ? error.message : null);
-  };
-
   const changeRole = (member: Member, role: MemberRole) =>
-    updateMember.mutate(
-      { id: member.id, update: { role } },
-      { onError: showError },
-    );
+    updateMember.mutate({ id: member.id, update: { role } });
 
   const enable = (member: Member) =>
-    updateMember.mutate(
-      { id: member.id, update: { status: "active" } },
-      { onError: showError },
-    );
+    updateMember.mutate({ id: member.id, update: { status: "active" } });
 
   const confirm = () => {
     if (!confirmation) return;
-    const done = { onSettled: () => setConfirmation(null), onError: showError };
+    // A refusal is toasted with the host's own reason (the query client's
+    // mutation error handler), e.g. that the last write member must stay.
+    const done = { onSettled: () => setConfirmation(null) };
     if (confirmation.kind === "disable") {
       updateMember.mutate(
         { id: confirmation.member.id, update: { status: "disabled" } },
