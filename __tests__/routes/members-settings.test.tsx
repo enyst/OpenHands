@@ -97,7 +97,11 @@ describe("Members settings", () => {
     );
     // Guest's access is fixed, and you cannot disable yourself.
     expect(
-      within(rowFor("MEMBERS$GUEST")).queryByTestId("member-role-select"),
+      within(rowFor("Guest")).queryByTestId("member-role-select"),
+    ).toBeNull();
+    // Guest is on or off with the host's flag, so it has no disable control.
+    expect(
+      within(rowFor("Guest")).queryByTestId("member-disable-button"),
     ).toBeNull();
     expect(
       within(rowFor("Ada")).getByTestId("member-disable-button"),

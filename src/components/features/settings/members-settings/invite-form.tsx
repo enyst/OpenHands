@@ -17,6 +17,7 @@ import { formControlFieldClassName } from "#/utils/form-control-classes";
 import { settingsListContainerClassName } from "#/utils/settings-list-classes";
 import { cn } from "#/utils/utils";
 import { InviteLink } from "./invite-link";
+import { MemberAvatar } from "./member-avatar";
 import { MEMBER_ROLES, ROLE_LABEL_KEYS } from "./member-list-item";
 
 const INVITE_PROVIDERS: readonly IdentityProvider[] = ["github", "google"];
@@ -40,12 +41,7 @@ function GitHubPersonCard({ user }: { user: GitHubUser }) {
         "flex items-center gap-3 p-3",
       )}
     >
-      <img
-        src={user.avatar_url}
-        alt=""
-        referrerPolicy="no-referrer"
-        className="size-12 shrink-0 rounded-full"
-      />
+      <MemberAvatar src={user.avatar_url} size="large" />
       <div className="min-w-0 text-sm">
         <div className="truncate text-content-2">{user.name ?? user.login}</div>
         <a

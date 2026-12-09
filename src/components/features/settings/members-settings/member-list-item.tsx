@@ -98,11 +98,6 @@ export function MemberListItem({
               >
                 {name}
               </span>
-              {member.is_guest ? (
-                <span className="shrink-0 text-xs text-muted">
-                  {t(I18nKey.MEMBERS$GUEST)}
-                </span>
-              ) : null}
               {isSelf ? (
                 <span className="shrink-0 text-xs text-muted">
                   {t(I18nKey.MEMBERS$YOU)}
@@ -189,7 +184,8 @@ export function MemberListItem({
             >
               <LogOut aria-hidden className="size-4" strokeWidth={2} />
             </button>
-            {member.status === "disabled" ? (
+            {/* Guest is on or off with the host's guest flag, not here. */}
+            {member.is_guest ? null : member.status === "disabled" ? (
               <button
                 data-testid="member-enable-button"
                 type="button"

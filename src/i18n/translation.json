@@ -49283,24 +49283,6 @@
     "ca": "Desactivat",
     "id": "Dinonaktifkan"
   },
-  "MEMBERS$GUEST": {
-    "en": "Guest",
-    "ja": "ゲスト",
-    "zh-CN": "访客",
-    "zh-TW": "訪客",
-    "ko-KR": "게스트",
-    "no": "Gjest",
-    "it": "Ospite",
-    "pt": "Convidado",
-    "es": "Invitado",
-    "ar": "ضيف",
-    "fr": "Invité",
-    "tr": "Misafir",
-    "de": "Gast",
-    "uk": "Гість",
-    "ca": "Convidat",
-    "id": "Tamu"
-  },
   "MEMBERS$YOU": {
     "en": "You",
     "ja": "あなた",
