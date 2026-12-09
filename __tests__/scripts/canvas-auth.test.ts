@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { spawnSync } from "node:child_process";
 import { createPublicKey, verify } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -13,12 +14,16 @@ import {
   safeReturnPath,
 } from "../../scripts/canvas-auth/index.mjs";
 import { withoutAuthSecrets } from "../../scripts/canvas-auth/secrets.mjs";
-import { createMemoryStore } from "../../scripts/mars-secret-store.mjs";
+import {
+  createEncryptedFileStore,
+  createMemoryStore,
+} from "../../scripts/mars-secret-store.mjs";
 import { server as mswServer } from "#/mocks/node";
 import {
   STAND_IN_CLIENT_SECRET,
   startProviderStandIn,
 } from "./canvas-auth-stand-in.mjs";
+import { createTestKeyring } from "./test-keyring.mjs";
 
 type StandIn = Awaited<ReturnType<typeof startProviderStandIn>>;
 type Auth = ReturnType<typeof createCanvasAuth>;
@@ -73,9 +78,29 @@ afterEach(async () => {
   while (hosts.length) await hosts.pop()!.close();
 });
 
+/** A test keyring holding both stand-in client secrets. */
+function keyringWithSecrets() {
+  const { keyring } = createTestKeyring();
+  keyring.write("canvas-auth-github-client-secret", STAND_IN_CLIENT_SECRET);
+  keyring.write("canvas-auth-google-client-secret", STAND_IN_CLIENT_SECRET);
+  return keyring;
+}
+
 async function startHost(
   extraEnv: Record<string, string> = {},
-  secretStore = createMemoryStore(),
+  {
+    keyring = keyringWithSecrets(),
+    secretStore = createMemoryStore(),
+    log = () => {},
+  }: {
+    keyring?: ReturnType<typeof createTestKeyring>["keyring"] | null;
+    secretStore?: {
+      read: (account: string) => string | null;
+      write: (account: string, value: string) => unknown;
+      isPersistent: boolean;
+    };
+    log?: (m: string) => void;
+  } = {},
 ): Promise<Host> {
   const stateDir = mkdtempSync(join(tmpdir(), "canvas-auth-"));
   const forwarded: Host["forwarded"] = [];
@@ -103,10 +128,8 @@ async function startHost(
     OH_CANVAS_AUTH: "members",
     OH_CANVAS_AUTH_STATE_DIR: stateDir,
     OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
-    OH_CANVAS_GITHUB_CLIENT_SECRET: STAND_IN_CLIENT_SECRET,
     OH_CANVAS_AUTH_GITHUB_BASE_URL: standIn.githubBase,
     OH_CANVAS_GOOGLE_CLIENT_ID: "google-client",
-    OH_CANVAS_GOOGLE_CLIENT_SECRET: STAND_IN_CLIENT_SECRET,
     OH_CANVAS_AUTH_GOOGLE_BASE_URL: standIn.googleBase,
     OH_CANVAS_SEED_MEMBERS: `github:${ENGEL.id}:write`,
     OPENHANDS_AUTOMATION_API_KEY: AUTOMATION_KEY,
@@ -118,6 +141,8 @@ async function startHost(
     config: config!,
     sessionApiKey: LEGACY_KEY,
     secretStore,
+    keyring,
+    log,
   });
   const host: Host = {
     origin: `http://127.0.0.1:${port}`,
@@ -872,23 +897,59 @@ describe("automation run tokens", () => {
 });
 
 describe("provider secrets", () => {
-  it("reads client secrets from the host secret store when the environment has none", async () => {
-    const store = createMemoryStore();
-    store.write("canvas-auth-github-client-secret", STAND_IN_CLIENT_SECRET);
-    const host = await startHost(
-      {
-        OH_CANVAS_GITHUB_CLIENT_SECRET: "",
-        OH_CANVAS_GOOGLE_CLIENT_SECRET: "",
-      },
-      store,
+  it("takes a client secret from the OS keyring only, never the environment or the encrypted file", async () => {
+    const { keyring } = createTestKeyring();
+    const secretFile = createEncryptedFileStore({
+      dir: mkdtempSync(join(tmpdir(), "canvas-auth-file-")),
+      secretKey: "test-secret-key",
+    });
+    secretFile.write(
+      "canvas-auth-github-client-secret",
+      STAND_IN_CLIENT_SECRET,
     );
+    const fakeSecretsEverywhere = {
+      OH_CANVAS_GITHUB_CLIENT_SECRET: STAND_IN_CLIENT_SECRET,
+    };
 
-    const config = await (await fetch(`${host.origin}/auth/config`)).json();
-    const engel = browser(host);
-    const signIn = await engel.signIn("github", ENGEL);
+    const before = await startHost(fakeSecretsEverywhere, {
+      keyring,
+      secretStore: secretFile,
+    });
+    const beforeConfig = await (
+      await fetch(`${before.origin}/auth/config`)
+    ).json();
+    const beforeBegin = await browser(before).post("/auth/github/begin", {});
+    keyring.write("canvas-auth-github-client-secret", STAND_IN_CLIENT_SECRET);
+    const after = await startHost(fakeSecretsEverywhere, {
+      keyring,
+      secretStore: secretFile,
+    });
+    const afterConfig = await (
+      await fetch(`${after.origin}/auth/config`)
+    ).json();
+    const signIn = await browser(after).signIn("github", ENGEL);
 
-    expect(config.providers).toEqual(["github"]);
+    expect(beforeConfig.providers).toEqual([]);
+    expect(beforeBegin.status).toBe(404);
+    expect(afterConfig.providers).toEqual(["github"]);
     expect(signIn.status).toBe(302);
+  });
+
+  it("turns each provider on by its own entry, and says what is missing", async () => {
+    const { keyring } = createTestKeyring();
+    keyring.write("canvas-auth-google-client-secret", STAND_IN_CLIENT_SECRET);
+    const messages: string[] = [];
+
+    const host = await startHost({}, { keyring, log: (m) => messages.push(m) });
+    const noKeyring = await startHost({}, { keyring: null });
+    const config = await (await fetch(`${host.origin}/auth/config`)).json();
+    const none = await (await fetch(`${noKeyring.origin}/auth/config`)).json();
+
+    expect(config.providers).toEqual(["google"]);
+    expect(none.providers).toEqual([]);
+    expect(messages.join("\n")).toMatch(
+      /github sign-in is off: no canvas-auth-github-client-secret entry/,
+    );
   });
 
   it("keeps the secrets out of every process a launcher starts except the ingress", () => {
@@ -904,6 +965,35 @@ describe("provider secrets", () => {
       PATH: "/usr/bin",
       OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
     });
+  });
+
+  it("stores a secret with the setup command only where a keyring is, and says what to fix otherwise", () => {
+    const script = join(process.cwd(), "scripts/canvas-auth/secrets.mjs");
+    const run = (env: Record<string, string | undefined>, args: string[]) =>
+      spawnSync(process.execPath, [script, ...args], {
+        input: "a-client-secret",
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+      });
+    const testKeyring = createTestKeyring();
+
+    const noSession = run({ DBUS_SESSION_BUS_ADDRESS: "" }, [
+      "set",
+      "github-client-secret",
+    ]);
+    const stored = run(testKeyring.env, ["set", "github-client-secret"]);
+    const status = run(testKeyring.env, ["status"]);
+
+    expect(noSession.status).toBe(1);
+    expect(noSession.stderr).toMatch(/No keyring: there is no D-Bus session/);
+    expect(stored.status).toBe(0);
+    expect(testKeyring.keyring.read("canvas-auth-github-client-secret")).toBe(
+      "a-client-secret",
+    );
+    expect(status.stdout).toMatch(/github-client-secret .*: stored/);
+    expect(status.stdout).toMatch(
+      /google-client-secret .*: no canvas-auth-google-client-secret entry/,
+    );
   });
 });
 

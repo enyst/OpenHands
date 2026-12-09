@@ -29,10 +29,8 @@
  *   OH_CANVAS_PUBLIC_URL / PUBLIC_URL  the origin people use; issuer and callbacks
  *   OH_CANVAS_GITHUB_CLIENT_ID         GitHub OAuth app
  *   OH_CANVAS_GOOGLE_CLIENT_ID         Google OAuth client
- *   OH_CANVAS_GITHUB_CLIENT_SECRET / OH_CANVAS_GOOGLE_CLIENT_SECRET
- *                                      development and stand-ins only; a real
- *                                      host keeps them in the secret store
- *                                      (see secrets.mjs)
+ *   (client secrets)                   only in the OS keyring, never the
+ *                                      environment: see secrets.mjs
  *   OH_CANVAS_SEED_MEMBERS             github:<id>:<role>,... accepted without an invite
  *   OH_CANVAS_FIRST_MEMBER             github:<id>, a seeded write member
  *   OH_CANVAS_GUEST=1                  offer "Look around as guest" (a read member)
@@ -50,7 +48,7 @@ import {
   parseHttpOriginHeader,
 } from "../bind-host.mjs";
 import { readRequestBody } from "../http-body.mjs";
-import { openSecretStore } from "../mars-secret-store.mjs";
+import { openOsKeychain, openSecretStore } from "../mars-secret-store.mjs";
 import {
   classifyAutomationRequest,
   takesServiceToken,
@@ -64,7 +62,11 @@ import {
   renderSignInPage,
 } from "./pages.mjs";
 import { ProviderError, createPkce, resolveProviders } from "./providers.mjs";
-import { AUTH_SECRETS, authStateDir } from "./secrets.mjs";
+import {
+  authStateDir,
+  dropAuthSecrets,
+  missingKeyringReason,
+} from "./secrets.mjs";
 import {
   GUEST_ID,
   SESSION_ABSOLUTE_MS,
@@ -263,9 +265,8 @@ export function mountCanvasAuth({
     secretStore,
     log,
   });
-  // Read once at startup; nothing this process runs later (secret-tool, say)
-  // inherits them.
-  for (const { envName } of Object.values(AUTH_SECRETS)) delete env[envName];
+  // Nothing this process runs later (secret-tool, say) inherits them.
+  dropAuthSecrets(env);
   return auth;
 }
 
@@ -277,6 +278,8 @@ export function mountCanvasAuth({
  * @param {typeof fetch} [options.fetchImpl]
  * @param {() => number} [options.now]
  * @param {{ read: Function, write: Function, isPersistent: boolean } | null} [options.secretStore]
+ * @param {{ read: (account: string) => string | null, label?: string } | null} [options.keyring]
+ *   Where the provider client secrets are read; the OS keyring unless given
  * @param {(m: string) => void} [options.log]
  * @param {string} [options.storeFile]
  */
@@ -287,14 +290,14 @@ export function createCanvasAuth({
   fetchImpl = globalThis.fetch,
   now = Date.now,
   secretStore = null,
+  keyring = openOsKeychain({ env }),
   log = () => {},
   storeFile = undefined,
 }) {
-  const secrets =
-    secretStore ?? openSecretStore({ env, dir: config.stateDir, log });
   const providers = resolveProviders(env, {
     fetchImpl,
-    secretStore: secrets,
+    keyring,
+    keyringMissing: missingKeyringReason({ env }),
     log,
   });
   if (providers.size === 0 && !config.guest) {
@@ -318,7 +321,8 @@ export function createCanvasAuth({
   });
   const key = loadSigningKey({
     env,
-    secretStore: secrets,
+    secretStore:
+      secretStore ?? openSecretStore({ env, dir: config.stateDir, log }),
     log,
   });
   const issuer = createTokenIssuer({ key, issuer: config.publicOrigin, now });
