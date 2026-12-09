@@ -49175,24 +49175,6 @@
     "ca": "Ajudant: {{profile}} · avui {{today}} de {{limit}}.",
     "id": "Pembantu: {{profile}} · hari ini {{today}} dari {{limit}}."
   },
-  "INTELLIGENT_UI$PAGE_INTRO": {
-    "en": "Side models that help your agents and the interface. Each one is any of your saved LLM profiles, or off.",
-    "ja": "エージェントとインターフェースを助ける補助モデルです。それぞれ保存済みのLLMプロファイルから選ぶか、オフにできます。",
-    "zh-CN": "帮助你的智能体和界面的辅助模型。每个都可以是你保存的任一 LLM 配置，或关闭。",
-    "zh-TW": "幫助你的代理與介面的輔助模型。每個都可以是你儲存的任一 LLM 設定檔，或關閉。",
-    "ko-KR": "에이전트와 인터페이스를 돕는 보조 모델입니다. 각각 저장된 LLM 프로필 중 하나이거나 꺼짐입니다.",
-    "no": "Hjelpemodeller for agentene og grensesnittet. Hver er en av dine lagrede LLM-profiler, eller av.",
-    "it": "Modelli ausiliari che aiutano agenti e interfaccia. Ognuno è uno dei tuoi profili LLM salvati, oppure spento.",
-    "pt": "Modelos auxiliares que ajudam os seus agentes e a interface. Cada um é um dos seus perfis LLM guardados, ou desligado.",
-    "es": "Modelos auxiliares que ayudan a tus agentes y a la interfaz. Cada uno es uno de tus perfiles de LLM guardados, o está apagado.",
-    "ar": "نماذج مساعدة تعين وكلاءك والواجهة. كل منها أحد ملفات LLM المحفوظة لديك، أو متوقف.",
-    "fr": "Des modèles auxiliaires qui aident vos agents et l'interface. Chacun est l'un de vos profils LLM enregistrés, ou désactivé.",
-    "tr": "Ajanlarınıza ve arayüze yardım eden yardımcı modeller. Her biri kayıtlı LLM profillerinizden biri ya da kapalı.",
-    "de": "Nebenmodelle, die Ihren Agenten und der Oberfläche helfen. Jedes ist eines Ihrer gespeicherten LLM-Profile oder aus.",
-    "uk": "Допоміжні моделі для агентів та інтерфейсу. Кожна — один із ваших збережених профілів LLM або вимкнена.",
-    "ca": "Models auxiliars que ajuden els agents i la interfície. Cadascun és un dels perfils LLM desats, o desactivat.",
-    "id": "Model pendamping yang membantu agen dan antarmuka. Masing-masing adalah salah satu profil LLM tersimpan, atau mati."
-  },
   "INTELLIGENT_UI$TURN_ON_FIRST": {
     "en": "Model roles appear when the Intelligent interface is on in",
     "ja": "モデルの役割は、次でインテリジェントなインターフェースをオンにすると表示されます：",

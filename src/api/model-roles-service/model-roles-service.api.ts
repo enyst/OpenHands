@@ -124,6 +124,7 @@ export const modelRolesService = {
 /** "about $0.0002", "under $0.0001", or null when the price is unknown. */
 export function formatCost(dollars: number | null): string | null {
   if (dollars === null) return null;
+  if (dollars === 0) return "$0";
   if (dollars < 0.0001) return "< $0.0001";
   if (dollars < 0.01) return `$${dollars.toPrecision(1)}`;
   return `$${dollars.toFixed(2)}`;

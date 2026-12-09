@@ -115,7 +115,7 @@ function ModelRolesSettingsScreen() {
     },
     ...data.choices.map((choice) => ({
       key: choice.profile,
-      label: `${choice.profile} · ${choice.model}`,
+      label: choice.profile,
     })),
   ];
 
@@ -127,10 +127,6 @@ function ModelRolesSettingsScreen() {
       data-testid="model-roles-screen"
       className="flex max-w-3xl flex-col gap-6"
     >
-      <p className="text-sm text-muted">
-        {t(I18nKey.INTELLIGENT_UI$PAGE_INTRO)}
-      </p>
-
       {helper?.status === "paused" ? (
         <p
           data-testid="helper-paused"
@@ -186,6 +182,7 @@ function ModelRolesSettingsScreen() {
                 <span className="text-xs text-muted">{t(use)}</span>
                 {role.cost_per_use !== null ? (
                   <span className="text-xs text-muted">
+                    {role.model} ·{" "}
                     {t(I18nKey.INTELLIGENT_UI$PER_USE, {
                       cost: formatCost(role.cost_per_use),
                     })}
