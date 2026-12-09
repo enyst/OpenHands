@@ -37,7 +37,7 @@ import { cn } from "#/utils/utils";
 
 export const handle = { hideTitle: true };
 
-/** The Canvas host's own sign-in page (scripts/canvas-auth). */
+/** The Canvas host's own sign-in page (auth/index.mjs). */
 const SIGN_IN_PATH = "/auth/sign-in";
 const MEMBERS_POLL_MS = 30_000;
 

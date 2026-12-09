@@ -10,7 +10,7 @@ demoted or disabled. Read members and Guest see who is in and with which
 access, nothing more. The page and its entries exist only when the host has
 member sign-in and someone is signed in.
 
-Source: `src/routes/members-settings.tsx`, `src/components/features/settings/members-settings/`, `src/api/members-service/`, `src/hooks/query/use-members.ts`, `src/hooks/mutation/use-members-mutations.ts`, `src/constants/settings-nav.tsx`, `src/hooks/use-settings-nav-items.ts`, `src/components/features/command-menu/command-menu-items.tsx`, `scripts/canvas-auth/`.
+Source: `src/routes/members-settings.tsx`, `src/components/features/settings/members-settings/`, `src/api/members-service/`, `src/hooks/query/use-members.ts`, `src/hooks/mutation/use-members-mutations.ts`, `src/constants/settings-nav.tsx`, `src/hooks/use-settings-nav-items.ts`, `src/components/features/command-menu/command-menu-items.tsx`, `auth/`.
 
 ## Sub-features
 

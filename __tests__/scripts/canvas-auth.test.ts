@@ -16,17 +16,17 @@ import {
   vi,
 } from "vitest";
 
-import { classifyAutomationRequest } from "../../scripts/canvas-auth/automation-gate.mjs";
+import { classifyAutomationRequest } from "../../auth/automation-gate.mjs";
 import {
   createCanvasAuth,
   resolveAuthConfig,
   safeReturnPath,
-} from "../../scripts/canvas-auth/index.mjs";
+} from "../../auth/index.mjs";
 import {
   takeAuthSecrets,
   withoutAuthSecrets,
-} from "../../scripts/canvas-auth/secrets.mjs";
-import { openMemberStore } from "../../scripts/canvas-auth/store.mjs";
+} from "../../auth/secrets.mjs";
+import { openMemberStore } from "../../auth/store.mjs";
 import {
   createEncryptedFileStore,
   createMemoryStore,
@@ -1163,7 +1163,7 @@ describe("provider secrets", () => {
   it.runIf(process.platform === "linux")(
     "stores a secret with the setup command only where a keyring is, and says what to fix otherwise",
     () => {
-      const script = join(process.cwd(), "scripts/canvas-auth/secrets.mjs");
+      const script = join(process.cwd(), "auth/secrets.mjs");
       const run = (env: Record<string, string | undefined>, args: string[]) =>
         spawnSync(process.execPath, [script, ...args], {
           input: "a-client-secret",

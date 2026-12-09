@@ -10,9 +10,9 @@
  * Store or check a secret (the value comes on stdin, never on the command
  * line):
  *
- *   node scripts/canvas-auth/secrets.mjs set github-client-secret
- *   node scripts/canvas-auth/secrets.mjs set google-client-secret
- *   node scripts/canvas-auth/secrets.mjs status
+ *   node auth/secrets.mjs set github-client-secret
+ *   node auth/secrets.mjs set google-client-secret
+ *   node auth/secrets.mjs status
  *
  * Run it as the user the Canvas host runs as, in the same session, so it
  * reaches the keyring the host will read. On Linux that means the same
@@ -28,7 +28,10 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { openOsKeychain, openSecretStore } from "../mars-secret-store.mjs";
+import {
+  openOsKeychain,
+  openSecretStore,
+} from "../scripts/mars-secret-store.mjs";
 import { SIGNING_KEY_ACCOUNT } from "./tokens.mjs";
 
 /** Keyring account for each provider's client secret. */

@@ -334,7 +334,7 @@ export function resolveProviders(
     const secret = readProviderSecret(id, keyring);
     if (!secret.value) {
       log(
-        `${id} sign-in is off: ${secret.reason} in ${keyring.label ?? "the keyring"} (node scripts/canvas-auth/secrets.mjs set ${id}-client-secret).`,
+        `${id} sign-in is off: ${secret.reason} in ${keyring.label ?? "the keyring"} (node auth/secrets.mjs set ${id}-client-secret).`,
       );
       return null;
     }

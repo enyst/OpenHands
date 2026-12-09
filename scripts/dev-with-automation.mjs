@@ -99,7 +99,7 @@ import {
   isLoopbackBind,
   resolveBindHost,
 } from "./bind-host.mjs";
-import { takeAuthSecrets, withoutAuthSecrets } from "./canvas-auth/secrets.mjs";
+import { takeAuthSecrets, withoutAuthSecrets } from "../auth/secrets.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -1504,7 +1504,7 @@ export function buildMarsWebEnv(role, config) {
 }
 
 /**
- * Member sign-in (scripts/canvas-auth) runs in the server people reach: the
+ * Member sign-in (auth/index.mjs) runs in the server people reach: the
  * ingress here. The static server behind it is told to stay out, so one
  * process owns sign-in attempts and the signing key.
  */

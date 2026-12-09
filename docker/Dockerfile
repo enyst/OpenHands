@@ -166,8 +166,11 @@ COPY scripts/mars-session.mjs /opt/agent-canvas/mars-session.mjs
 COPY scripts/mars-guest-front.mjs /opt/agent-canvas/mars-guest-front.mjs
 COPY scripts/tunnel-client.mjs /opt/agent-canvas/tunnel-client.mjs
 COPY scripts/tunnel-registry.mjs /opt/agent-canvas/tunnel-registry.mjs
-# Member sign-in; static-server.mjs imports it, and it imports ../bind-host.mjs etc.
-COPY scripts/canvas-auth /opt/agent-canvas/canvas-auth
+# Member sign-in lives in the repo's top-level auth/. static-server.mjs imports
+# ../auth/index.mjs, i.e. /opt/auth, and auth/ imports ../scripts/bind-host.mjs
+# etc., so /opt/scripts points at the scripts copied above (one module each).
+COPY auth /opt/auth
+RUN ln -s /opt/agent-canvas /opt/scripts
 COPY --from=frontend-build /build/node_modules/ws /opt/agent-canvas/node_modules/ws
 COPY --from=frontend-build /build/node_modules/httpxy /opt/agent-canvas/node_modules/httpxy
 COPY --from=frontend-build /build/node_modules/sirv /opt/agent-canvas/node_modules/sirv

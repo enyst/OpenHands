@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Bounded stand-in for GitHub's and Google's OAuth servers, so a verification
- * run can drive member sign-in (scripts/canvas-auth/) without real OAuth apps
+ * run can drive member sign-in (auth/) without real OAuth apps
  * or accounts. The Canvas host, its member store, sessions and tokens are
  * real; only the two providers are stood in, by the stand-in the product's
  * own tests use (__tests__/scripts/canvas-auth-stand-in.mjs). It checks what
@@ -39,7 +39,7 @@
  * 401). Neither prints the cookie.
  *
  * Client secrets. A checkout whose host reads the GitHub and Google client
- * secrets only from the OS keyring (scripts/canvas-auth/secrets.mjs exports
+ * secrets only from the OS keyring (auth/secrets.mjs exports
  * PROVIDER_SECRETS; enyst/openhands-experimental#11) gets the stand-in secret
  * stored there with that same `secrets.mjs set`, and the run's launcher
  * environment gets the keyring's DBUS_SESSION_BUS_ADDRESS (a saved value,
@@ -192,7 +192,7 @@ export function applyEnv(env, overrides) {
 
 /** Whether this checkout's host reads provider secrets only from a keyring. */
 export async function readsSecretsFromKeyring(repo) {
-  const file = join(repo, "scripts", "canvas-auth", "secrets.mjs");
+  const file = join(repo, "auth", "secrets.mjs");
   if (!existsSync(file)) return false;
   const secrets = await import(pathToFileURL(file).href);
   return "PROVIDER_SECRETS" in secrets;
@@ -277,7 +277,7 @@ async function sessionKeyring(repo) {
 
 /** Store the stand-in client secret with the checkout's own secrets.mjs. */
 function storeClientSecrets(repo, address) {
-  const tool = join(repo, "scripts", "canvas-auth", "secrets.mjs");
+  const tool = join(repo, "auth", "secrets.mjs");
   const env = { ...process.env };
   if (address) env.DBUS_SESSION_BUS_ADDRESS = address;
   for (const name of ["github-client-secret", "google-client-secret"])
