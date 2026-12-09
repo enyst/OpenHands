@@ -15,6 +15,8 @@
  *   handleHttp(req, res)       — serves everything under /auth
  *   guardPage(req, res)        — sends a page navigation with no session to sign-in
  *   gateAutomation(req, res)   — role check in front of /api/automation/*
+ *   gateAgentServer(req, res)  — a member's cookie becomes a Bearer token to the agent-server
+ *   gateAgentServerUpgrade(req, socket) — the same for WebSocket upgrades
  *   authorize(req)             — the principal a request carries, or null
  *   mint(principal, audience)  — an access token for that principal
  *
@@ -118,6 +120,25 @@ function readCookie(req, name) {
   }
   return found;
 }
+
+/** The Cookie header without `name`, so a backend never sees that cookie. */
+function withoutCookie(header, name) {
+  if (typeof header !== "string") return header;
+  const kept = header
+    .split(";")
+    .filter((part) => {
+      const eq = part.indexOf("=");
+      return eq < 0 || part.slice(0, eq).trim() !== name;
+    })
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return kept.length > 0 ? kept.join("; ") : undefined;
+}
+
+const AGENT_SERVER_AUDIENCE = "agent-server";
+// A cached token is reused while it has at least this long left.
+const TOKEN_REUSE_MARGIN_MS = 60 * 1000;
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const UNSAFE_PATH_CHARS = /[\x00-\x1f\x7f\\]/;
@@ -433,6 +454,64 @@ export function createCanvasAuth({
     });
   }
 
+  // Tokens minted for requests the host forwards, by session id.
+  const forwardTokens = new Map();
+
+  function forwardTokenFor(principal, sessionId) {
+    const t = Date.now();
+    const cached = forwardTokens.get(sessionId);
+    if (
+      cached &&
+      cached.role === principal.role &&
+      cached.expiresAt - t > TOKEN_REUSE_MARGIN_MS
+    ) {
+      return cached.token;
+    }
+    for (const [id, entry] of forwardTokens) {
+      if (entry.expiresAt - t <= TOKEN_REUSE_MARGIN_MS)
+        forwardTokens.delete(id);
+    }
+    const { token, expiresAt } = mint(principal, AGENT_SERVER_AUDIENCE);
+    forwardTokens.set(sessionId, { token, expiresAt, role: principal.role });
+    return token;
+  }
+
+  /**
+   * Prepare a request the host forwards to the agent-server. One that brings
+   * its own credential (a Bearer token or the session key: agents, scripts)
+   * goes on as it came. Otherwise a member's session cookie becomes a
+   * short-lived Bearer token for the agent-server, so the page never holds
+   * the shared key or a token. The session is checked on every request, so
+   * sign-out, a disabled member or a changed role ends access at once here.
+   *
+   * A request that changes something, and every socket, must come from this
+   * host's own origin: the cookie alone would let a page on a sibling
+   * subdomain act as the member. The session cookie itself never reaches
+   * the backend.
+   *
+   * Returns null when no member session is involved; otherwise the member,
+   * the method and whether the request was refused.
+   */
+  function prepareAgentServerRequest(req, { upgrade }) {
+    const bringsCredential = Boolean(
+      req.headers.authorization || req.headers["x-session-api-key"],
+    );
+    const resolved = bringsCredential ? null : sessionFromCookie(req);
+    const cookie = withoutCookie(req.headers.cookie, cookieName);
+    if (cookie === undefined) delete req.headers.cookie;
+    else req.headers.cookie = cookie;
+    if (!resolved) return null;
+    const principal = memberPrincipal(resolved.member, resolved.session.id);
+    const method = (req.method ?? "GET").toUpperCase();
+    const changes = upgrade || !SAFE_METHODS.has(method);
+    if (changes && !isOwnOrigin(req)) {
+      return { principal, method, changes, refused: true };
+    }
+    if (!config.audiences.includes(AGENT_SERVER_AUDIENCE)) return null;
+    req.headers.authorization = `Bearer ${forwardTokenFor(principal, resolved.session.id)}`;
+    return { principal, method, changes, refused: false };
+  }
+
   // ── HTTP helpers ────────────────────────────────────────────────────────
 
   function send(res, status, body, headers = {}) {
@@ -494,7 +573,11 @@ export function createCanvasAuth({
    * changes something requires.
    */
   function isSameOriginWrite(req) {
-    if (req.headers[CSRF_HEADER] !== "1") return false;
+    return req.headers[CSRF_HEADER] === "1" && isOwnOrigin(req);
+  }
+
+  /** The request's Origin is this host's own origin. */
+  function isOwnOrigin(req) {
     const origin = parseHttpOriginHeader(req.headers.origin);
     if (!origin) return false;
     const raw = String(req.headers.origin).trim().toLowerCase();
@@ -1121,10 +1204,37 @@ export function createCanvasAuth({
         });
         return true;
       }
-      const principal = authorize(req, {
+      let principal = authorize(req, {
         audience: "automation",
         cookie: false,
       });
+      // The Canvas page itself: a member's session cookie, with no credential
+      // of its own. Like the agent-server routes, a write must come from this
+      // host's own origin. The cookie never reaches the service either way.
+      if (
+        !principal &&
+        !req.headers.authorization &&
+        !req.headers["x-session-api-key"]
+      ) {
+        const resolved = sessionFromCookie(req);
+        if (resolved) {
+          const method = (req.method ?? "GET").toUpperCase();
+          if (
+            (routeClass === WRITE || !SAFE_METHODS.has(method)) &&
+            !isOwnOrigin(req)
+          ) {
+            send(res, 403, {
+              error: {
+                code: "forbidden",
+                message:
+                  "This request must come from the OpenHands page itself.",
+              },
+            });
+            return true;
+          }
+          principal = memberPrincipal(resolved.member, resolved.session.id);
+        }
+      }
       if (
         !principal &&
         /^Bearer\s+\S/i.test(String(req.headers.authorization ?? "")) &&
@@ -1164,6 +1274,57 @@ export function createCanvasAuth({
         });
       }
       return false;
+    },
+
+    /**
+     * In front of every request forwarded to the agent-server (not pages,
+     * not automation). Returns true when it answered (refused) the request;
+     * otherwise the request carries the member's token and the proxy
+     * forwards it.
+     */
+    gateAgentServer(req, res) {
+      const outcome = prepareAgentServerRequest(req, { upgrade: false });
+      if (!outcome) return false;
+      const route = String(req.url ?? "").split("?")[0];
+      if (!outcome.refused) {
+        // Writes are logged with the member who made them; the agent-server
+        // itself only sees a token.
+        if (outcome.changes) {
+          res.on("finish", () => {
+            writeLog.record(outcome.principal, "agent_server.write", {
+              method: outcome.method,
+              route,
+              status: res.statusCode,
+            });
+          });
+        }
+        return false;
+      }
+      writeLog.record(outcome.principal, "agent_server.refused", {
+        method: outcome.method,
+        route,
+        reason: "origin",
+      });
+      send(res, 403, {
+        error: {
+          code: "forbidden",
+          message: "This request must come from the OpenHands page itself.",
+        },
+      });
+      return true;
+    },
+
+    /** The same for a WebSocket upgrade; true when it refused the socket. */
+    gateAgentServerUpgrade(req, socket) {
+      const outcome = prepareAgentServerRequest(req, { upgrade: true });
+      if (!outcome?.refused) return false;
+      writeLog.record(outcome.principal, "agent_server.refused", {
+        method: "WEBSOCKET",
+        route: String(req.url ?? "").split("?")[0],
+        reason: "origin",
+      });
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return true;
     },
 
     dispose() {

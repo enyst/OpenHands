@@ -48994,5 +48994,23 @@
     "uk": "Почати без розмови",
     "ca": "Començar sense cap conversa",
     "id": "Mulai tanpa percakapan"
+  },
+  "MEMBERS$AGENT_SERVER_REFUSED": {
+    "en": "You are signed in, but the agent server did not accept your access. Ask a write member to check its settings.",
+    "ja": "サインインしていますが、エージェントサーバーがアクセスを受け付けませんでした。書き込み権限のあるメンバーに設定の確認を依頼してください。",
+    "zh-CN": "您已登录，但代理服务器未接受您的访问。请让具有写入权限的成员检查其设置。",
+    "zh-TW": "您已登入，但代理伺服器未接受您的存取。請讓具有寫入權限的成員檢查其設定。",
+    "ko-KR": "로그인되어 있지만 에이전트 서버가 접근을 허용하지 않았습니다. 쓰기 권한이 있는 멤버에게 설정 확인을 요청하세요.",
+    "no": "Du er logget inn, men agentserveren godtok ikke tilgangen din. Be et medlem med skrivetilgang om å sjekke innstillingene.",
+    "it": "Hai effettuato l'accesso, ma il server dell'agente non ha accettato il tuo accesso. Chiedi a un membro con permesso di scrittura di controllarne le impostazioni.",
+    "pt": "Você está conectado, mas o servidor do agente não aceitou seu acesso. Peça a um membro com permissão de escrita para verificar as configurações.",
+    "es": "Has iniciado sesión, pero el servidor del agente no aceptó tu acceso. Pide a un miembro con permiso de escritura que revise su configuración.",
+    "ar": "لقد سجّلت الدخول، لكن خادم الوكيل لم يقبل وصولك. اطلب من عضو لديه صلاحية الكتابة التحقق من إعداداته.",
+    "fr": "Vous êtes connecté, mais le serveur de l’agent n’a pas accepté votre accès. Demandez à un membre disposant du droit d’écriture de vérifier ses réglages.",
+    "tr": "Oturum açtınız, ancak ajan sunucusu erişiminizi kabul etmedi. Yazma yetkisi olan bir üyeden ayarlarını kontrol etmesini isteyin.",
+    "de": "Du bist angemeldet, aber der Agent-Server hat deinen Zugriff nicht angenommen. Bitte ein Mitglied mit Schreibrechten, die Einstellungen zu prüfen.",
+    "uk": "Ви ввійшли, але сервер агента не прийняв ваш доступ. Попросіть учасника з правом запису перевірити його налаштування.",
+    "ca": "Has iniciat la sessió, però el servidor de l'agent no ha acceptat el teu accés. Demana a un membre amb permís d'escriptura que en revisi la configuració.",
+    "id": "Anda sudah masuk, tetapi server agen tidak menerima akses Anda. Minta anggota dengan izin tulis untuk memeriksa pengaturannya."
   }
 }

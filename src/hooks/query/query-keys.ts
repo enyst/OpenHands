@@ -10,6 +10,7 @@ export const QUERY_KEYS = {
   WEB_CLIENT_CONFIG: ["web-client-config"] as const,
   /** Same-origin OpenHands app cookie authentication status */
   MAIN_APP_COOKIE_AUTH: ["main-app-cookie-auth"] as const,
+  MEMBER_SIGN_IN: ["member-sign-in"] as const,
 } as const;
 
 export const CONVERSATION_CONFIGURATION_QUERY_KEYS = {

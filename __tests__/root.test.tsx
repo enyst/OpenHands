@@ -937,6 +937,108 @@ describe("App root agent-server availability guard", () => {
     expect(screen.queryByTestId("app-outlet")).not.toBeInTheDocument();
   });
 
+  describe("member sign-in (Canvas host with members on)", () => {
+    function publicModeWithoutKey() {
+      vi.stubEnv("VITE_AUTH_REQUIRED", "true");
+      vi.stubEnv("VITE_SESSION_API_KEY", "");
+      delete (window as unknown as Record<string, unknown>)
+        .__AGENT_CANVAS_SESSION_API_KEY__;
+      window.localStorage.clear();
+      window.localStorage.setItem(ONBOARDING_COMPLETED_STORAGE_KEY, "1");
+      __resetActiveStoreForTests();
+    }
+
+    it("opens the app for a signed-in member without asking for the API key", async () => {
+      publicModeWithoutKey();
+      server.use(
+        http.get("*/auth/me", () =>
+          HttpResponse.json({
+            member: { id: "m1", display_name: "Rosa", role: "write" },
+          }),
+        ),
+      );
+
+      await renderApp(["/"]);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("app-outlet")).toBeInTheDocument();
+      });
+      expect(
+        screen.queryByTestId("api-key-entry-screen"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("sends a signed-out visitor to member sign-in", async () => {
+      publicModeWithoutKey();
+      const assign = vi.fn();
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          ...ORIGINAL_LOCATION,
+          pathname: "/conversations/abc",
+          search: "",
+          hash: "",
+          assign,
+        },
+      });
+      server.use(
+        http.get("*/auth/me", () =>
+          HttpResponse.json(
+            { error: { code: "unauthenticated" } },
+            { status: 401 },
+          ),
+        ),
+      );
+
+      await renderApp(["/"]);
+
+      await waitFor(() => {
+        expect(assign).toHaveBeenCalledWith(
+          "/auth/sign-in?return_to=%2Fconversations%2Fabc",
+        );
+      });
+      expect(
+        screen.queryByTestId("api-key-entry-screen"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("tells a member the agent server refused them instead of offering the key", async () => {
+      publicModeWithoutKey();
+      server.use(
+        http.get("*/auth/me", () =>
+          HttpResponse.json({
+            member: { id: "guest", display_name: "Guest", role: "read" },
+          }),
+        ),
+        http.get("*/server_info", () =>
+          HttpResponse.json({ detail: "Unauthorized" }, { status: 401 }),
+        ),
+      );
+
+      await renderApp(["/"]);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("member-refused-screen")).toBeInTheDocument();
+      });
+      expect(
+        screen.queryByTestId("api-key-entry-screen"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps the API key screen on a host without member sign-in", async () => {
+      publicModeWithoutKey();
+      server.use(
+        http.get("*/auth/me", () => new HttpResponse(null, { status: 404 })),
+      );
+
+      await renderApp(["/"]);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("api-key-entry-screen")).toBeInTheDocument();
+      });
+    });
+  });
+
   it("shows the manage-backends modal when the connected server reports an old version", async () => {
     window.localStorage.setItem(ONBOARDING_COMPLETED_STORAGE_KEY, "1");
     server.use(

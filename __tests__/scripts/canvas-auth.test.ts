@@ -64,6 +64,14 @@ interface Host {
     key: string | undefined;
     authorization: string | undefined;
   }[];
+  /** What reached the agent-server stand-in behind the host. */
+  toAgentServer: {
+    method: string;
+    url: string;
+    key: string | undefined;
+    authorization: string | undefined;
+    cookie: string | undefined;
+  }[];
   close: () => Promise<void>;
 }
 
@@ -75,6 +83,7 @@ afterEach(async () => {
 async function startHost(extraEnv: Record<string, string> = {}): Promise<Host> {
   const stateDir = mkdtempSync(join(tmpdir(), "canvas-auth-"));
   const forwarded: Host["forwarded"] = [];
+  const toAgentServer: Host["toAgentServer"] = [];
   let auth: Auth | null = null;
   const server: Server = createServer((req, res) => {
     if (auth!.handleHttp(req, res)) return;
@@ -84,6 +93,19 @@ async function startHost(extraEnv: Record<string, string> = {}): Promise<Host> {
         url: req.url!,
         key: req.headers["x-session-api-key"] as string | undefined,
         authorization: req.headers.authorization,
+      });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{}");
+      return;
+    }
+    if ((req.url ?? "").startsWith("/api/")) {
+      if (auth!.gateAgentServer(req, res)) return;
+      toAgentServer.push({
+        method: req.method!,
+        url: req.url!,
+        key: req.headers["x-session-api-key"] as string | undefined,
+        authorization: req.headers.authorization,
+        cookie: req.headers.cookie,
       });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end("{}");
@@ -120,6 +142,7 @@ async function startHost(extraEnv: Record<string, string> = {}): Promise<Host> {
     auth,
     stateDir,
     forwarded,
+    toAgentServer,
     close: async () => {
       await new Promise((done) => server.close(done));
       auth!.dispose();
@@ -500,6 +523,117 @@ describe("access tokens", () => {
   });
 });
 
+describe("agent-server requests", () => {
+  // The host forwards these; the agent-server stand-in records what arrives.
+  const raw = (host: Host, path: string, init: RequestInit) =>
+    fetch(`${host.origin}${path}`, init);
+
+  it("sends a member's session on as a role-scoped token and never forwards the session cookie", async () => {
+    const host = await startHost({ OH_CANVAS_GUEST: "1" });
+    const engel = await signedInWriter(host);
+    const guest = browser(host);
+    await guest.post("/auth/guest", {});
+
+    await engel.get("/api/settings", { Cookie: `${engel.cookie}; theme=dark` });
+    await engel.get("/api/conversations/search");
+    await guest.get("/api/settings");
+    await engel.post("/api/conversations", {}, { "X-OH-Auth": "" });
+    await raw(host, "/api/settings", {
+      headers: { "X-Session-API-Key": LEGACY_KEY, Cookie: engel.cookie! },
+    });
+    await raw(host, "/api/settings", {});
+
+    const [settings, search, guestRead, write, legacy, anonymous] =
+      host.toAgentServer;
+    const token = settings.authorization!.replace(/^Bearer /, "");
+    expect(decodeJwt(token).payload).toMatchObject({
+      aud: "agent-server",
+      name: "Engel",
+      scope: "api",
+    });
+    // One token serves the member's requests until it nears expiry.
+    expect(search.authorization).toBe(settings.authorization);
+    expect(write.authorization).toBe(settings.authorization);
+    expect(write.method).toBe("POST");
+    expect(
+      decodeJwt(guestRead.authorization!.replace(/^Bearer /, "")).payload,
+    ).toMatchObject({ sub: "member:guest", scope: "api:read" });
+    // Our cookie stays at the host; other cookies go on.
+    expect(settings.cookie).toBe("theme=dark");
+    expect(search.cookie).toBeUndefined();
+    // A request with its own credential goes on as it came.
+    expect(legacy).toMatchObject({
+      key: LEGACY_KEY,
+      authorization: undefined,
+      cookie: undefined,
+    });
+    expect(anonymous.authorization).toBeUndefined();
+    const log = readFileSync(join(host.stateDir, "audit.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(
+      log
+        .filter((e) => e.action === "agent_server.write")
+        .map((e) => [e.actor.name, e.method, e.route, e.status]),
+    ).toEqual([["Engel", "POST", "/api/conversations", 200]]);
+  });
+
+  it("refuses a member's write or socket from another origin, and stops at sign-out", async () => {
+    const host = await startHost();
+    const engel = await signedInWriter(host);
+
+    const fromSibling = await raw(host, "/api/conversations", {
+      method: "POST",
+      headers: { Cookie: engel.cookie!, Origin: "http://sibling.localhost" },
+    });
+    const withoutOrigin = await raw(host, "/api/conversations", {
+      method: "DELETE",
+      headers: { Cookie: engel.cookie! },
+    });
+    const ended: string[] = [];
+    const socket = { end: (reply: string) => ended.push(reply) };
+    const upgrade = (origin: string) =>
+      host.auth.gateAgentServerUpgrade(
+        {
+          method: "GET",
+          url: "/sockets/events/abc",
+          headers: {
+            cookie: engel.cookie!,
+            origin,
+            host: new URL(host.origin).host,
+          },
+        } as never,
+        socket as never,
+      );
+    const siblingSocket = upgrade("http://sibling.localhost");
+    const ownRequest = {
+      method: "GET",
+      url: "/sockets/events/abc",
+      headers: {
+        cookie: engel.cookie!,
+        origin: host.origin,
+        host: new URL(host.origin).host,
+      } as Record<string, string>,
+    };
+    const ownSocket = host.auth.gateAgentServerUpgrade(
+      ownRequest as never,
+      socket as never,
+    );
+    await engel.post("/auth/sign-out", {});
+    await raw(host, "/api/settings", {
+      headers: { Cookie: `oh=${engel.cookie}` },
+    });
+
+    expect([fromSibling.status, withoutOrigin.status]).toEqual([403, 403]);
+    expect([siblingSocket, ownSocket]).toEqual([true, false]);
+    expect(ended).toEqual([expect.stringContaining("403 Forbidden")]);
+    expect(ownRequest.headers.authorization).toMatch(/^Bearer /);
+    expect(ownRequest.headers.cookie).toBeUndefined();
+    expect(host.toAgentServer.map((r) => r.authorization)).toEqual([undefined]);
+  });
+});
+
 describe("members", () => {
   it("ends a member's sessions when their role changes, and never removes the last writer", async () => {
     const host = await startHost();
@@ -764,7 +898,12 @@ describe("automation gate", () => {
     const wrongAudience = await call("GET", "/v1", {
       Authorization: `Bearer ${agentServerToken}`,
     });
+    // The Canvas page itself: the member's cookie and no credential.
     const cookieOnly = await call("GET", "/v1", { Cookie: engel.cookie! });
+    const cookieWriteFromSibling = await call("POST", "/v1/abc/dispatch", {
+      Cookie: engel.cookie!,
+      Origin: "http://sibling.localhost",
+    });
     const legacy = await call("DELETE", "/v1/abc", {
       "X-Session-API-Key": LEGACY_KEY,
     });
@@ -775,8 +914,9 @@ describe("automation gate", () => {
       writeDispatch.status,
       wrongAudience.status,
       cookieOnly.status,
+      cookieWriteFromSibling.status,
       legacy.status,
-    ]).toEqual([200, 403, 200, 401, 401, 200]);
+    ]).toEqual([200, 403, 200, 401, 200, 403, 200]);
     expect(host.forwarded).toEqual([
       {
         url: "/api/automation/v1",
@@ -785,6 +925,11 @@ describe("automation gate", () => {
       },
       {
         url: "/api/automation/v1/abc/dispatch",
+        key: AUTOMATION_KEY,
+        authorization: undefined,
+      },
+      {
+        url: "/api/automation/v1",
         key: AUTOMATION_KEY,
         authorization: undefined,
       },

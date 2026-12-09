@@ -730,11 +730,10 @@ export function startStaticServer(config) {
     if (marsWeb?.handleHttp(req, res)) return;
     const backend = route(url);
     if (backend) {
-      if (
-        auth &&
-        matchesPathPrefix(url, AUTOMATION_PREFIX) &&
-        auth.gateAutomation(req, res)
-      ) {
+      if (auth && matchesPathPrefix(url, AUTOMATION_PREFIX)) {
+        if (auth.gateAutomation(req, res)) return;
+      } else if (auth?.gateAgentServer(req, res)) {
+        // A member's session became a token, or the request was refused.
         return;
       }
       // The editor is advertised as `<origin><prefix>/?tkn=<token>`, and that
@@ -787,6 +786,7 @@ export function startStaticServer(config) {
     }
     const backend = route(req.url ?? "/");
     if (backend) {
+      if (auth?.gateAgentServerUpgrade(req, socket)) return;
       proxy.proxyWebSocket(req, socket, head, backend);
       return;
     }

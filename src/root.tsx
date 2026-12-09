@@ -15,6 +15,8 @@ import "./index.css";
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "react-hot-toast";
+import { useTranslation } from "react-i18next";
+import { I18nKey } from "#/i18n/declaration";
 import {
   clearCachedAgentServerInfo,
   isAgentServerUnavailableError,
@@ -31,6 +33,7 @@ import {
   redirectToMainAppLogin,
   shouldUseMainAppCookieAuth,
 } from "#/api/main-app-auth";
+import { getMemberSignIn, redirectToMemberSignIn } from "#/api/member-sign-in";
 import {
   getEffectiveLocalBackend,
   isNoBackend,
@@ -173,6 +176,25 @@ function MissingAgentServerScreen() {
     </main>
   );
 }
+/**
+ * A signed-in member the agent-server does not accept (it may not trust
+ * this host's tokens yet, or not for this member's role). Never the key
+ * screen: members do not use the shared key.
+ */
+function MemberRefusedScreen() {
+  const { t } = useTranslation("openhands");
+  return (
+    <main
+      data-testid="member-refused-screen"
+      className="flex min-h-screen items-center justify-center bg-canvas-base px-6 text-contrast"
+    >
+      <p className="max-w-md text-center text-sm">
+        {t(I18nKey.MEMBERS$AGENT_SERVER_REFUSED)}
+      </p>
+    </main>
+  );
+}
+
 function FirstRunOnboardingScreen({ onClose }: { onClose: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -357,11 +379,30 @@ export default function App() {
   // be mistaken for an unkeyed local backend: the same-origin `/mars/sessions/*`
   // proxy is authenticated by the bridge cookie, not by a per-backend key.
   const isActiveMarsSession = Boolean(active.backend.marsSessionId);
-  const authMissing =
+  const keyMissing =
     bakedKeyMissing &&
     !hasRegisteredKey &&
     !isActiveCloudBackend &&
     !isActiveMarsSession;
+  // Member sign-in (Canvas host with OH_CANVAS_AUTH=members): a signed-in
+  // member needs no key. The host turns the member's session into a
+  // short-lived token on every request it forwards to the agent-server, so
+  // the key screen is only for hosts without member sign-in.
+  const memberSignIn = useQuery({
+    queryKey: QUERY_KEYS.MEMBER_SIGN_IN,
+    queryFn: getMemberSignIn,
+    enabled: keyMissing,
+    retry: false,
+    staleTime: 1000 * 60 * 5,
+    meta: { disableToast: true },
+  });
+  const waitingForMemberSignIn =
+    keyMissing && memberSignIn.isPending && !memberSignIn.isError;
+  const isSignedInMember = keyMissing && memberSignIn.data === "member";
+  const redirectingToMemberSignIn =
+    keyMissing && memberSignIn.data === "signed_out";
+  const authMissing =
+    keyMissing && !waitingForMemberSignIn && !isSignedInMember;
   const restoringMarsTunnel = useRestoreMarsTunnels();
   const queryClient = useQueryClient();
   // In locked-to-Cloud mode the only valid backend is a Cloud backend whose
@@ -429,6 +470,10 @@ export default function App() {
     if (redirectingToMainAppLogin) redirectToMainAppLogin();
   }, [redirectingToMainAppLogin]);
 
+  React.useEffect(() => {
+    if (redirectingToMemberSignIn) redirectToMemberSignIn();
+  }, [redirectingToMemberSignIn]);
+
   // Skip the /server_info probe entirely when we already know auth is
   // required and missing — it would just 401 and waste time. Also keep the
   // root bootstrap quiet while the first-run onboarding modal owns backend
@@ -436,6 +481,8 @@ export default function App() {
   const config = useConfig({
     enabled:
       !authMissing &&
+      !waitingForMemberSignIn &&
+      !redirectingToMemberSignIn &&
       !showFirstRunOnboarding &&
       !restoringMarsTunnel &&
       mainAppAuthAllowsBackendQueries,
@@ -472,6 +519,24 @@ export default function App() {
     activeCloudHealth?.disabled === true &&
     isCloudBackendApiKeyOrNetworkHealthError(activeCloudHealth.lastError);
 
+  // A signed-in member whose request the agent-server refused: the session
+  // may have ended in another tab, so ask the host again; it sends a
+  // signed-out member to sign-in. A member the host still knows stays on
+  // the error below rather than being offered the shared key.
+  const memberRefused =
+    isSignedInMember && isAgentServerAuthError(config.error);
+  React.useEffect(() => {
+    if (!memberRefused) return;
+    void queryClient.invalidateQueries({
+      queryKey: QUERY_KEYS.MEMBER_SIGN_IN,
+    });
+  }, [memberRefused, queryClient]);
+
+  // Member sign-in decides whether there is a backend to onboard with.
+  if (waitingForMemberSignIn || redirectingToMemberSignIn) {
+    return <AgentServerBootstrapLoading />;
+  }
+
   if (showFirstRunOnboarding) {
     return (
       <FirstRunOnboardingSequence
@@ -488,6 +553,14 @@ export default function App() {
     (cookieSessionMaybeExpired && mainAppAuth.isFetching)
   ) {
     return <AgentServerBootstrapLoading />;
+  }
+
+  if (memberRefused) {
+    return memberSignIn.isFetching ? (
+      <AgentServerBootstrapLoading />
+    ) : (
+      <MemberRefusedScreen />
+    );
   }
 
   // No key at all after onboarding was skipped/completed → auth screen.

@@ -227,11 +227,11 @@ export function startIngress(config) {
       return;
     }
 
-    if (
-      auth &&
-      matchesPathPrefix(url, AUTOMATION_PREFIX) &&
-      auth.gateAutomation(req, res)
-    ) {
+    if (auth && matchesPathPrefix(url, AUTOMATION_PREFIX)) {
+      if (auth.gateAutomation(req, res)) return;
+    } else if (auth && prefixedRoute(url) && auth.gateAgentServer(req, res)) {
+      // Other backend routes (not pages): a member's session became a token,
+      // or the request was refused.
       return;
     }
 
@@ -255,6 +255,13 @@ export function startIngress(config) {
 
     if (!backend) {
       socket.destroy();
+      return;
+    }
+    if (
+      auth &&
+      prefixedRoute(req.url ?? "/") &&
+      auth.gateAgentServerUpgrade(req, socket)
+    ) {
       return;
     }
 
