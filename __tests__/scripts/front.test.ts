@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { mkdtempSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import {
+  createServer,
+  get,
+  type IncomingMessage,
+  type Server,
+} from "node:http";
 import { connect as netConnect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +14,7 @@ import { server as mswServer } from "#/mocks/node";
 
 import {
   buildConfig,
-  createBackendGuard,
+  openGuardedAgent,
   parseArgs,
   startFront,
 } from "../../front/server.mjs";
@@ -17,6 +22,7 @@ import {
   agentServerMemberEnv,
   entryScript,
   frontEnv,
+  pagesHost,
 } from "../../front/launch.mjs";
 
 // Real sockets to real local servers: no request mocking here.
@@ -70,6 +76,11 @@ function recordingUpstream(name: string, seen: Seen[]): Server {
       return;
     }
     record(req);
+    if (req.url === "/server_info") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ version: "fixture" }));
+      return;
+    }
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end(name);
   });
@@ -161,37 +172,68 @@ describe("front/server.mjs configuration", () => {
         "http://localhost:18000",
       ),
     ).toThrow(/pages need their own port/);
+    expect(() =>
+      build(
+        "--route",
+        "/api=http://127.0.0.1:18000/service",
+        "--default",
+        "http://127.0.0.1:3001",
+      ),
+    ).toThrow(/bare service origins/);
   });
 
-  it("asks the agent-server once whether it wants a credential", async () => {
-    let answer = 200;
-    let asked = 0;
+  it("uses the checked connection for a forward and checks a new peer after restart", async () => {
+    const ports: (number | undefined)[] = [];
     const server = createServer((req, res) => {
-      asked += 1;
-      res.writeHead(answer);
+      ports.push(req.socket.remotePort);
+      res.writeHead(req.url === "/api/conversations/count" ? 401 : 200);
       res.end();
     });
-    const serverPort = await listen(server);
-    const isGuarded = createBackendGuard(
-      `http://${loopbackHost}:${serverPort}`,
-    );
-    expect(await isGuarded()).toBe(false);
-    answer = 401;
-    expect(await isGuarded()).toBe(true);
-    expect(await isGuarded()).toBe(true);
-    expect(asked).toBe(2);
-    await close(server);
-    // Down: not guarded, and asked again next time.
-    expect(await isGuarded()).toBe(true);
-    expect(
-      await createBackendGuard(`http://${loopbackHost}:${serverPort}`)(),
-    ).toBe(false);
+    const port = await listen(server);
+    const origin = `http://${loopbackHost}:${port}`;
+    const agent = await openGuardedAgent(origin);
+    expect(agent).toBeTruthy();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        get(origin + "/health", { agent: agent! }, (res) => {
+          res.resume();
+          res.once("end", resolve);
+        }).on("error", reject);
+      });
+      expect(ports).toHaveLength(2);
+      expect(ports[0]).toBe(ports[1]);
+      await close(server);
+      const restarting = createServer((_req, res) => res.writeHead(503).end());
+      await new Promise<void>((resolve) =>
+        restarting.listen(port, loopbackHost, resolve),
+      );
+      try {
+        expect(await openGuardedAgent(origin)).toBeNull();
+        await expect(
+          new Promise((resolve, reject) => {
+            get(origin + "/health", { agent: agent! }, resolve).on(
+              "error",
+              reject,
+            );
+          }),
+        ).rejects.toThrow();
+      } finally {
+        await close(restarting);
+      }
+    } finally {
+      agent?.destroy();
+      if (server.listening) await close(server);
+    }
   });
 
   it("is what a launcher starts in the ingress's place when members are on", () => {
     expect(entryScript("/repo", { OH_CANVAS_AUTH: "members" })).toMatch(
       /front[/\\]server\.mjs$/,
     );
+    expect(pagesHost("0.0.0.0", { OH_CANVAS_AUTH: "members" })).toBe(
+      loopbackHost,
+    );
+    expect(pagesHost("0.0.0.0", {})).toBe("0.0.0.0");
     expect(entryScript("/repo", {})).toBe(
       path.join("/repo", "scripts", "ingress.mjs"),
     );
@@ -252,6 +294,12 @@ describe("front/server.mjs with its upstreams", () => {
         String(frontPort),
         "--route",
         `/api=http://${loopbackHost}:${agentServerPort}`,
+        "--route",
+        `/sockets=http://${loopbackHost}:${agentServerPort}/`,
+        "--route",
+        `/server_info=http://${loopbackHost}:${agentServerPort}`,
+        "--runtime-services-info",
+        '{"fixture":true}',
         "--route",
         `/vscode=http://${loopbackHost}:${editorPort}`,
         "--default",
@@ -325,7 +373,7 @@ describe("front/server.mjs with its upstreams", () => {
     await fetch(`${origin}/assets/app.js`, { headers: { Cookie: cookie } });
     await fetch(`${origin}/vscode/`, { headers: { Cookie: cookie } });
     const socketHeaders = `Cookie: ${cookie}\r\nOrigin: ${origin}\r\n`;
-    await upgrade("/api/sockets/events", socketHeaders);
+    await upgrade("/sockets/events", socketHeaders);
     await upgrade("/vscode/socket", socketHeaders);
 
     expect(seen).toEqual([
@@ -339,7 +387,7 @@ describe("front/server.mjs with its upstreams", () => {
       { upstream: "editor", url: "/vscode/", cookie: "theme=dark" },
       {
         upstream: "agent-server",
-        url: "/api/sockets/events",
+        url: "/sockets/events",
         cookie: "theme=dark",
         authorization: expect.stringMatching(/^Bearer /),
       },
@@ -347,12 +395,23 @@ describe("front/server.mjs with its upstreams", () => {
     ]);
   });
 
+  it("augments server info over the member's guarded connection", async () => {
+    const cookie = await guestSession();
+    const response = await fetch(origin + "/server_info", {
+      headers: { Cookie: cookie },
+    });
+    expect(await response.json()).toMatchObject({
+      version: "fixture",
+      runtime_services: { fixture: true },
+    });
+  });
+
   it("refuses a member's socket from another origin, and every automation socket", async () => {
     const session = await guestSession();
     seen.length = 0;
 
     const foreign = await upgrade(
-      "/api/sockets/events",
+      "/sockets/events",
       `Cookie: ${session}\r\nOrigin: https://evil.example\r\n`,
     );
     const automation = await upgrade(
@@ -376,7 +435,7 @@ describe("front/server.mjs with its upstreams", () => {
     expect(seen).toEqual([]);
   });
 
-  it("keeps an agent-server that wants no credential closed", async () => {
+  it("keeps an unready agent-server closed", async () => {
     const env: Record<string, string> = {
       OH_CANVAS_AUTH: "members",
       OH_CANVAS_GUEST: "1",
@@ -386,19 +445,25 @@ describe("front/server.mjs with its upstreams", () => {
     const probe = createServer();
     const openPort = await listen(probe);
     await close(probe);
+    const requests: string[] = [];
+    const unready = createServer((req, res) => {
+      requests.push(req.url!);
+      res.writeHead(503).end();
+    });
+    const unreadyPort = await listen(unready);
     const open = await startFront(
       buildConfig(
         parseArgs([
           "--port",
           String(openPort),
           "--route",
-          `/api=http://${loopbackHost}:${(agentServer.address() as AddressInfo).port}`,
+          `/api=http://${loopbackHost}:${unreadyPort}`,
           "--default",
           `http://${loopbackHost}:${(pages.address() as AddressInfo).port}`,
         ]),
         env,
       ),
-      { env, backendGuard: () => Promise.resolve(false) },
+      { env },
     );
     seen.length = 0;
     // eslint-disable-next-line local/no-direct-agent-server-fetch
@@ -407,8 +472,10 @@ describe("front/server.mjs with its upstreams", () => {
       { headers: { "X-Session-API-Key": "agent-key" } },
     );
     expect(response.status).toBe(503);
+    expect(requests).toEqual(["/api/conversations/count"]);
     expect(seen).toEqual([]);
     await close(open);
+    await close(unready);
   });
 
   it("passes a request that brings its own credential on as it came", async () => {

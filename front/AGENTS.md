@@ -47,6 +47,9 @@ conversations.
 - Behind the front, the agent-server and the pages listen on loopback only.
   A route that reaches the agent-server without passing the front gives
   members a 401 and gives nobody else anything they should have.
+- Before each protected request or WebSocket upgrade, the front checks an
+  unauthenticated API request on a dedicated HTTP/1.1 keep-alive connection.
+  Agent Server must keep that connection open for the forward.
 - Only the `/api` upstream gets a member's token. Other routes get the
   request with the session cookie taken off and nothing added.
 - With members on, the DigitalOcean web bridge and the Docker image are not

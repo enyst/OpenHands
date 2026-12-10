@@ -7,6 +7,13 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { DEFAULT_BIND_HOST } from "../scripts/bind-host.mjs";
+
+/** Member-mode pages sit behind the front, even when it listens on a LAN address. */
+export function pagesHost(host, env = process.env) {
+  return membersOn(env) ? DEFAULT_BIND_HOST : host;
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** The script a launcher runs as its public entry point. */

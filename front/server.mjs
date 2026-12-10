@@ -29,7 +29,8 @@
  * start the front where it would start the ingress.
  */
 
-import { createServer } from "node:http";
+import http, { createServer } from "node:http";
+import https from "node:https";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
@@ -140,54 +141,74 @@ auth/index.mjs.
 `);
 }
 
-function isLoopbackUrl(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
+function normalizeUpstream(value, prefix) {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (
+    !url ||
+    !["http:", "https:"].includes(url.protocol) ||
+    !isLoopbackHostname(url.hostname.replace(/^\[|\]$/g, "")) ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
+    throw new Error(
+      `The front forwards only to this machine: ${prefix}=${url?.origin ?? "(invalid)"} must be a loopback HTTP(S) upstream without userinfo or a fragment.`,
+    );
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  return isLoopbackHostname(url.hostname.replace(/^\[|\]$/g, "").toLowerCase());
+  return url.pathname === "/" && !url.search ? url.origin : url.href;
 }
 
 /**
- * Whether the agent-server refuses a caller with no credential. Without
- * keys or issuer trust it treats such a caller as a writer, and then every
- * member check here would be for show. Asked once it answers; until then
- * every forward waits on it.
+ * Check a dedicated keep-alive connection and hand that connection to one
+ * forward. A restart between the check and forward must fail the request:
+ * the agent may never open a replacement socket for it.
  */
-export function createBackendGuard(agentServer, { fetchImpl = fetch } = {}) {
-  let guarded = null;
-  let pending = null;
-  async function probe() {
-    try {
-      const res = await fetchImpl(
-        new URL("/api/conversations/count", agentServer),
-        { redirect: "manual", signal: AbortSignal.timeout(5000) },
+export async function openGuardedAgent(target) {
+  const url = new URL(target);
+  const transport = url.protocol === "https:" ? https : http;
+  const agent = new transport.Agent({
+    keepAlive: true,
+    maxSockets: 1,
+    rejectUnauthorized: true,
+  });
+  try {
+    const guarded = await new Promise((resolve, reject) => {
+      const probe = transport.get(
+        new URL("/api/conversations/count", url),
+        {
+          agent,
+          signal: AbortSignal.timeout(5000),
+        },
+        (response) => {
+          response.on("error", reject);
+          if (response.statusCode !== 401 && response.statusCode !== 403) {
+            console.error(
+              `The agent-server at ${url.origin} answered ${response.statusCode} to a request with no credential. Members stay out until it requires one.`,
+            );
+            response.destroy();
+            resolve(false);
+            return;
+          }
+          response.once("end", () => resolve(true));
+          response.resume();
+        },
       );
-      await res.body?.cancel();
-      if (res.status === 401 || res.status === 403) guarded = true;
-      else
-        console.error(
-          `The agent-server at ${agentServer} answered ${res.status} to a request with no credential. Members stay out until it requires one (a session key or issuer keys).`,
-        );
-    } catch {
-      // Not up yet; the proxy would answer 502 anyway. Ask again next time.
-    }
-    return guarded === true;
-  }
-  return function isGuarded() {
-    if (guarded) return Promise.resolve(true);
-    pending ??= probe().finally(() => {
-      pending = null;
+      probe.on("error", reject);
+      // get() has requested its socket. The next request can only reuse it.
+      agent.createConnection = (_options, done) => {
+        done(new Error("The checked agent-server connection closed."));
+      };
     });
-    return pending;
-  };
-}
-
-function canonicalUrl(value) {
-  return new URL(value).href.replace(/\/$/, "");
+    if (
+      guarded &&
+      Object.values(agent.freeSockets).some((sockets) => sockets.length)
+    )
+      return agent;
+  } catch {
+    // A missing, interrupted or timed-out probe leaves this forward closed.
+  }
+  agent.destroy();
+  return null;
 }
 
 function portOf(value) {
@@ -214,22 +235,21 @@ export function buildConfig(args, env = process.env) {
   }
   // The front adds credentials on the way out, so every upstream must be a
   // service on this machine.
-  for (const [prefix, url] of [
-    ...Object.entries(args.routes),
-    ["--default", args.defaultBackend],
-  ]) {
-    if (!isLoopbackUrl(url)) {
+  const routes = Object.fromEntries(
+    Object.entries(args.routes).map(([prefix, url]) => [
+      prefix,
+      normalizeUpstream(url, prefix),
+    ]),
+  );
+  const defaultBackend = normalizeUpstream(args.defaultBackend, "--default");
+  const agentServer = routes[AGENT_SERVER_ROUTE];
+  const automation = routes[AUTOMATION_PREFIX];
+  for (const service of [agentServer, automation].filter(Boolean)) {
+    if (service !== new URL(service).origin)
       throw new Error(
-        `The front forwards only to this machine: ${prefix}=${url} must be http://127.0.0.1:<port> (or localhost, [::1]).`,
+        "Configure the agent-server and automation with bare service origins.",
       );
-    }
   }
-  // One spelling per service: every route to the agent-server's port gets
-  // the agent-server's member-token handling, whatever its spelling.
-  const agentServer = canonicalUrl(args.routes[AGENT_SERVER_ROUTE]);
-  const automation = args.routes[AUTOMATION_PREFIX]
-    ? canonicalUrl(args.routes[AUTOMATION_PREFIX])
-    : null;
   if (automation && portOf(automation) === portOf(agentServer)) {
     throw new Error(
       `The automation service and the agent-server need their own ports: ${AUTOMATION_PREFIX}=${automation}, ${AGENT_SERVER_ROUTE}=${agentServer}.`,
@@ -237,28 +257,27 @@ export function buildConfig(args, env = process.env) {
   }
   if (
     [agentServer, automation].some(
-      (u) => u && portOf(u) === portOf(args.defaultBackend),
+      (u) => u && portOf(u) === portOf(defaultBackend),
     )
   ) {
     throw new Error(
-      `The pages need their own port: --default ${args.defaultBackend} is a backend's.`,
+      `The pages need their own port: --default ${defaultBackend} is a backend's.`,
     );
   }
-  const routes = {};
-  for (const [prefix, url] of Object.entries(args.routes)) {
+  for (const [prefix, url] of Object.entries(routes)) {
     const port = portOf(url);
     routes[prefix] =
       port === portOf(agentServer)
         ? agentServer
         : automation && port === portOf(automation)
           ? automation
-          : canonicalUrl(url);
+          : url;
   }
   return {
     port: Number.isInteger(args.port) ? args.port : 8000,
     host: resolveBindHost({ flag: args.host }),
     routes,
-    defaultBackend: canonicalUrl(args.defaultBackend),
+    defaultBackend,
     basePath: args.basePath || "/",
     noReferrerPrefixes: args.noReferrerPrefixes ?? [],
     runtimeServicesInfo: args.runtimeServicesInfo || null,
@@ -271,13 +290,10 @@ export function buildConfig(args, env = process.env) {
 
 /**
  * @param {ReturnType<typeof buildConfig>} config
- * @param {{ env?: Record<string, string | undefined>, auth?: ReturnType<typeof mountCanvasAuth>, backendGuard?: () => Promise<boolean> }} [options]
- *   `auth` and `backendGuard` let tests pass prepared ones.
+ * @param {{ env?: Record<string, string | undefined>, auth?: ReturnType<typeof mountCanvasAuth> }} [options]
+ *   `auth` lets tests supply a fixture issuer.
  */
-export function startFront(
-  config,
-  { env = process.env, auth, backendGuard } = {},
-) {
+export function startFront(config, { env = process.env, auth } = {}) {
   const host = config.host || DEFAULT_BIND_HOST;
   const sessionApiKey =
     env.LOCAL_BACKEND_API_KEY?.trim() || env.SESSION_API_KEY?.trim() || null;
@@ -297,7 +313,6 @@ export function startFront(
   const prefixed = createRouter(config.routes);
   const agentServer = prefixed(AGENT_SERVER_ROUTE);
   const automation = config.routes[AUTOMATION_PREFIX] ?? null;
-  const isGuarded = backendGuard ?? createBackendGuard(agentServer);
   const proxy = createProxyHandlers({ label: `front:${config.port}` });
   const uninstallDiagnostics = proxy.installDiagnostics();
 
@@ -347,23 +362,34 @@ export function startFront(
       proxy.proxyHttp(req, res, backend);
       return;
     }
-    isGuarded().then((guarded) => {
-      if (!guarded) {
+    openGuardedAgent(agentServer).then((agent) => {
+      if (res.destroyed) {
+        agent?.destroy();
+        return;
+      }
+      if (!agent) {
         res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
         res.end(
           "The agent-server does not require a credential, so the front keeps it closed.",
         );
         return;
       }
+      res.once("close", () => agent.destroy());
       if (
         config.runtimeServicesInfo &&
         isServerInfoRequest(req) &&
         (req.method === "GET" || req.method === "HEAD")
       ) {
-        proxyServerInfoRequest(req, res, backend, config.runtimeServicesInfo);
+        proxyServerInfoRequest(
+          req,
+          res,
+          backend,
+          config.runtimeServicesInfo,
+          agent,
+        );
         return;
       }
-      proxy.proxyHttp(req, res, backend);
+      proxy.proxyHttp(req, res, backend, { agent });
     });
   });
 
@@ -378,7 +404,7 @@ export function startFront(
       socket.end(FORBIDDEN_UPGRADE);
       return;
     }
-    const backend = prefixed(url) ?? config.defaultBackend;
+    const backend = prefixed(url);
     if (
       backend === agentServer &&
       canvasAuth.gateAgentServerUpgrade(req, socket)
@@ -387,17 +413,22 @@ export function startFront(
     }
     canvasAuth.stripSessionCookie(req);
     if (backend !== agentServer) {
-      proxy.proxyWebSocket(req, socket, head, backend);
+      proxy.proxyWebSocket(req, socket, head, backend ?? config.defaultBackend);
       return;
     }
-    isGuarded().then((guarded) => {
-      if (!guarded) {
+    openGuardedAgent(agentServer).then((agent) => {
+      if (socket.destroyed) {
+        agent?.destroy();
+        return;
+      }
+      if (!agent) {
         socket.end(
           "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n",
         );
         return;
       }
-      proxy.proxyWebSocket(req, socket, head, backend);
+      socket.once("close", () => agent.destroy());
+      proxy.proxyWebSocket(req, socket, head, backend, { agent });
     });
   });
 

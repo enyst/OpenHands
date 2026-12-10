@@ -80,6 +80,7 @@ import {
   entryScript,
   frontEnv,
   membersOn,
+  pagesHost,
 } from "../front/launch.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -492,7 +493,7 @@ function startStaticServer(config) {
       "--port",
       String(config.vitePort),
       // With members on, only the front is reachable from outside.
-      ...bindHostArgs(membersOn() ? "127.0.0.1" : config.bindHost),
+      ...bindHostArgs(pagesHost(config.bindHost)),
       ...(process.env.VITE_BASE_PATH
         ? ["--base-path", process.env.VITE_BASE_PATH]
         : []),
@@ -546,7 +547,7 @@ function startIngress(config) {
       ...buildLocalServiceRouteArgs(config),
       ...getNoReferrerPrefixArgs(config),
       "--default",
-      `http://localhost:${config.vitePort}`,
+      `http://${pagesHost("localhost")}:${config.vitePort}`,
     ],
     {
       cwd: projectRoot,

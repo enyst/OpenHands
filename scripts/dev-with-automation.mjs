@@ -105,6 +105,7 @@ import {
   entryScript,
   frontEnv,
   membersOn,
+  pagesHost,
 } from "../front/launch.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -957,7 +958,9 @@ function buildRejectPrefixArgs(prefixes) {
 }
 
 function getFrontendBackend(config) {
-  return config.launchFrontend ? `http://localhost:${config.vitePort}` : null;
+  return config.launchFrontend
+    ? `http://${pagesHost("localhost")}:${config.vitePort}`
+    : null;
 }
 
 function buildViteBackendEnv(config, env = process.env) {
@@ -1586,7 +1589,7 @@ function buildViteFrontendEnv(config) {
     // mode uses the separately running backend ingress instead.
     ...buildViteBackendEnv(config),
     VITE_FRONTEND_PORT: config.vitePort.toString(),
-    VITE_BIND_HOST: membersOn() ? "127.0.0.1" : config.bindHost,
+    VITE_BIND_HOST: pagesHost(config.bindHost),
   };
   if (config.viteWorkingDir) {
     viteEnv.VITE_WORKING_DIR = config.viteWorkingDir;
@@ -2124,7 +2127,7 @@ function startStaticFrontend(config, staticDir, { onUnexpectedExit } = {}) {
       "--port",
       String(config.vitePort),
       // With members on, only the front is reachable from outside.
-      ...bindHostArgs(membersOn() ? "127.0.0.1" : config.bindHost),
+      ...bindHostArgs(pagesHost(config.bindHost)),
       ...(process.env.VITE_BASE_PATH
         ? ["--base-path", process.env.VITE_BASE_PATH]
         : []),
