@@ -95,6 +95,8 @@ function profileForRoute(
 
 function profileForActiveLlm(
   allProfiles: ProfileInfo[],
+  /** The profiles a conversation may be named after by its model alone. */
+  namedByModel: ProfileInfo[],
   activeProfileName: string | null | undefined,
   model: string | null | undefined,
   fallbackProfileName: string | null | undefined,
@@ -107,7 +109,7 @@ function profileForActiveLlm(
   }
   if (model) {
     return (
-      allProfiles.find((profile) => profile.model === model) ?? {
+      namedByModel.find((profile) => profile.model === model) ?? {
         name: activeProfileName || model,
         model,
         base_url: null,
@@ -276,6 +278,7 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
     }
 
     const activeProfile = profileForActiveLlm(
+      allProfiles,
       namedByModel,
       conversation?.active_profile,
       conversation?.llm_model,
@@ -395,7 +398,9 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
         allProfiles.find((p) => p.name === stampedProfile);
       if (stamped && stamped.model !== conversationModel) {
         const repaired =
-          profiles.find((p) => p.model === conversationModel)?.name ??
+          profiles.find(
+            (p) => p.model === conversationModel && !isJudgeLlmProfile(p),
+          )?.name ??
           namedByModel.find((p) => p.model === conversationModel)?.name ??
           null;
         mergeStoredConversationMetadata(conversationId, {
@@ -424,6 +429,7 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
     profiles,
     allProfiles,
     namedByModel,
+    isJudgeLlmProfile,
     isSwitching,
   ]);
 
@@ -455,7 +461,9 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
     routerActiveProfile ??
     conversationProfile ??
     (conversationModel
-      ? (profiles.find((p) => p.model === conversationModel)?.name ?? null)
+      ? (profiles.find(
+          (p) => p.model === conversationModel && !isJudgeLlmProfile(p),
+        )?.name ?? null)
       : (homePick ?? agentLlmProfile ?? data?.active_profile ?? null));
   const currentProfileModel =
     profiles.find((p) => p.name === currentProfileName)?.model ??

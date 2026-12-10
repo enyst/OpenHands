@@ -603,6 +603,51 @@ describe("useChatInputLlmProfileState", () => {
       expect(result.current.currentProfileName).toBe("gpt-6-luna");
     });
 
+    it("keeps the judge's row checked when the conversation chose it", () => {
+      projects.enabled = true;
+      useLlmProfilesMock.mockReturnValue({
+        data: {
+          profiles: [{ ...JUDGE, name: "luna" }, JUDGE],
+          active_profile: "luna",
+        },
+        isLoading: false,
+      });
+      useActiveConversationMock.mockReturnValue({
+        data: { active_profile: "resolution_judge", llm_model: "gpt-6-luna" },
+      });
+      const { result } = renderState();
+      expect(result.current.currentProfileName).toBe("resolution_judge");
+      expect(result.current.profiles.map((p) => p.name)).toEqual([
+        "resolution_judge",
+      ]);
+    });
+
+    it("names a routed conversation by a route other than the judge's", async () => {
+      projects.enabled = true;
+      const luna = { ...JUDGE, name: "luna" };
+      listConversationLlmProfilesMock.mockResolvedValue({
+        profiles: [JUDGE, luna],
+        active_profile: null,
+      });
+      getModelRouterMock.mockResolvedValue({
+        enabled: true,
+        routes: [
+          { name: "resolution_judge", model: "gpt-6-luna" },
+          { name: "luna", model: "gpt-6-luna" },
+        ],
+        selection: null,
+        last_route_name: null,
+      });
+      const { result } = renderState();
+      await waitFor(() =>
+        expect(result.current.profiles.map((p) => p.name)).toEqual([
+          "resolution_judge",
+          "luna",
+        ]),
+      );
+      expect(result.current.currentProfileName).toBe("luna");
+    });
+
     it("still offers the judge's profile, a normal LLM profile, on the home menu", () => {
       projects.enabled = true;
       useOptionalConversationIdMock.mockReturnValue({ conversationId: null });
