@@ -49643,24 +49643,6 @@
     "ca": "Fet pel teu model ajudant, {{model}}{{cost}}",
     "id": "Dibuat oleh model pembantu Anda, {{model}}{{cost}}"
   },
-  "INTELLIGENT_UI$SUGGESTED_REPLIES": {
-    "en": "Suggested replies",
-    "ja": "返信の候補",
-    "zh-CN": "建议回复",
-    "zh-TW": "建議回覆",
-    "ko-KR": "추천 답장",
-    "no": "Svarforslag",
-    "it": "Risposte suggerite",
-    "pt": "Respostas sugeridas",
-    "es": "Respuestas sugeridas",
-    "ar": "ردود مقترحة",
-    "fr": "Réponses suggérées",
-    "tr": "Önerilen yanıtlar",
-    "de": "Antwortvorschläge",
-    "uk": "Запропоновані відповіді",
-    "ca": "Respostes suggerides",
-    "id": "Saran balasan"
-  },
   "INTELLIGENT_UI$UPDATE_FAILED": {
     "en": "Could not save the model roles",
     "ja": "モデルの役割を保存できませんでした",
@@ -50632,5 +50614,23 @@
     "uk": "Перевіряємо ваш вхід…",
     "ca": "S'està comprovant la sessió…",
     "id": "Memeriksa status masuk Anda…"
+  },
+  "INTELLIGENT_UI$TAB_TO_USE": {
+    "en": "Tab to use",
+    "ja": "Tabで使う",
+    "zh-CN": "按 Tab 使用",
+    "zh-TW": "按 Tab 使用",
+    "ko-KR": "Tab으로 사용",
+    "no": "Tab for å bruke",
+    "it": "Tab per usarlo",
+    "pt": "Tab para usar",
+    "es": "Tab para usarlo",
+    "ar": "Tab للاستخدام",
+    "fr": "Tab pour l'utiliser",
+    "tr": "Kullanmak için Tab",
+    "de": "Tab zum Übernehmen",
+    "uk": "Tab, щоб використати",
+    "ca": "Tab per fer-la servir",
+    "id": "Tab untuk memakai"
   }
 }
