@@ -24,7 +24,7 @@ import {
 import { cn } from "#/utils/utils";
 import type { SummarizedProjectConversation } from "#/api/model-roles-service/model-roles-service.api";
 import { HelperMark } from "#/components/features/intelligent-ui/helper-mark";
-import { useIntelligentUi, useModelRoles } from "#/hooks/query/use-model-roles";
+import { useHelperReady } from "#/hooks/query/use-model-roles";
 import {
   BOARD_GROUPS,
   boardGroupOf,
@@ -67,10 +67,7 @@ function ProjectCard({
       ? parseAutoResolveNote(conversation.resolve_note)
       : null;
   const title = conversation.title || conversation.conversation_id;
-  const intelligentUi = useIntelligentUi();
-  const { data: roles } = useModelRoles();
-  const helper = roles?.roles.find((role) => role.role === "helper");
-  const summary = intelligentUi
+  const summary = useHelperReady()
     ? (conversation as SummarizedProjectConversation).summary
     : null;
 
@@ -114,7 +111,8 @@ function ProjectCard({
           data-testid="project-card-summary"
           className="line-clamp-2 text-sm text-foreground"
         >
-          <HelperMark model={helper?.model} costPerUse={helper?.cost_per_use} />
+          {/* No producer is stored with a summary, so no model or price. */}
+          <HelperMark model={null} costPerUse={null} />
           {summary}
         </p>
       ) : null}
@@ -126,7 +124,7 @@ function ProjectCard({
           {t(...autoResolveMessage(autoNote))}
         </p>
       ) : null}
-      {conversation.turn === "asking" && conversation.ask ? (
+      {conversation.attention === "asking" && conversation.ask ? (
         <p className="line-clamp-3 text-sm text-foreground">
           <span className="text-muted">{t(I18nKey.PROJECTS$ASKS)}</span>{" "}
           {conversation.ask}

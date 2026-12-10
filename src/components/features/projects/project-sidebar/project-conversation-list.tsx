@@ -32,6 +32,9 @@ import {
 import { formatTimeDelta } from "#/utils/format-time-delta";
 import { conversationStateLabel } from "#/utils/project-conversation-state";
 import { cn } from "#/utils/utils";
+import type { SummarizedProjectConversation } from "#/api/model-roles-service/model-roles-service.api";
+import { HelperMark } from "#/components/features/intelligent-ui/helper-mark";
+import { useHelperReady } from "#/hooks/query/use-model-roles";
 import { ProjectPanelGroup } from "#/components/features/projects/project-panel/project-panel-group";
 import {
   ATTENTION_LABEL,
@@ -88,8 +91,9 @@ function StateIcon({ mark }: { mark: StateMark }) {
 
 /**
  * The one muted line under a title: the question it waits on, else the pull
- * request that moved it to Needs you, else why it resolved, else its state.
- * The age sits beside the title.
+ * request that moved it to Needs you, else why it resolved, else its state
+ * (Working, Idle, Resolved, or what stopped it). The age sits beside the
+ * title; the Helper's line on what it last did, if any, sits below.
  */
 function StatusLine({
   conversation,
@@ -99,7 +103,7 @@ function StatusLine({
   statuses: Map<string, PullRequestStatus>;
 }) {
   const { t } = useTranslation("openhands");
-  if (conversation.turn === "asking" && conversation.ask) {
+  if (conversation.attention === "asking" && conversation.ask) {
     return (
       <>
         {t(I18nKey.PROJECTS$ASKS)} {conversation.ask}
@@ -221,6 +225,7 @@ function ConversationRow({
   isCurrent,
   fileCount,
   statuses,
+  helperSummary,
 }: {
   conversation: ProjectConversation;
   mark: StateMark;
@@ -228,6 +233,8 @@ function ConversationRow({
   isCurrent: boolean;
   fileCount: number;
   statuses: Map<string, PullRequestStatus>;
+  /** The Helper's line on what it last did, while the Helper is ready. */
+  helperSummary: string | null;
 }) {
   const { t } = useTranslation("openhands");
   const id = projectIdKey(conversation.conversation_id);
@@ -238,10 +245,19 @@ function ConversationRow({
     // so they sit beside the link rather than inside it.
     <li
       className={cn(
-        "rounded-lg hover:bg-contrast/5",
+        "relative rounded-lg hover:bg-contrast/5",
         isCurrent && "bg-surface hover:bg-surface",
       )}
     >
+      {isCurrent ? (
+        // The open row's mark: the fill alone is too faint on some themes, and a
+        // border (unlike a background) keeps its colour in forced-colors mode.
+        <span
+          aria-hidden
+          data-testid="project-conversation-current-bar"
+          className="absolute top-1.5 bottom-1.5 left-0 border-l-2 border-foreground"
+        />
+      ) : null}
       <NavigationLink
         to={`/conversations/${id}`}
         data-testid="project-conversation"
@@ -267,9 +283,18 @@ function ConversationRow({
             data-testid="project-conversation-status"
             className="line-clamp-2 text-xs text-muted"
           >
-            {isCurrent ? `${t(I18nKey.PROJECTS$YOU_ARE_HERE)} · ` : null}
             <StatusLine conversation={conversation} statuses={statuses} />
           </span>
+          {helperSummary ? (
+            <span
+              data-testid="project-conversation-summary"
+              className="line-clamp-2 text-xs text-foreground/80"
+            >
+              {/* No producer is stored with a summary, so no model or price. */}
+              <HelperMark model={null} costPerUse={null} />
+              {helperSummary}
+            </span>
+          ) : null}
         </span>
       </NavigationLink>
       {hasMarks ? (
@@ -311,6 +336,7 @@ export function ProjectConversationList({
   const { t } = useTranslation("openhands");
   const { data: board, isError } = useProjectConversations(projectId);
   const { data: artifacts } = useProjectArtifacts(projectId);
+  const helperReady = useHelperReady();
   const current = conversationId ? projectIdKey(conversationId) : null;
   const pullRequests = React.useMemo(
     () =>
@@ -344,6 +370,9 @@ export function ProjectConversationList({
 
   const row = (conversation: ProjectConversation, title: string) => {
     const key = projectIdKey(conversation.conversation_id);
+    const summary = helperReady
+      ? ((conversation as SummarizedProjectConversation).summary ?? null)
+      : null;
     return (
       <ConversationRow
         key={key}
@@ -353,6 +382,7 @@ export function ProjectConversationList({
         isCurrent={key === current}
         fileCount={fileCounts.get(key) ?? 0}
         statuses={statuses}
+        helperSummary={summary}
       />
     );
   };

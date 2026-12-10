@@ -201,7 +201,7 @@ describe("Intelligent interface", () => {
     expect(onPick).toHaveBeenCalledWith("Show me the diff");
   });
 
-  it("shows the helper's summary on a board card only with the feature on", async () => {
+  it("shows the helper's summary on a board card only while the helper is ready", async () => {
     turnOn(false);
     const card = {
       ...member(RETRY, "Retry flaky upload"),
@@ -217,9 +217,27 @@ describe("Intelligent interface", () => {
     ).not.toBeInTheDocument();
     unmount();
 
+    // On, but the helper is paused for the day: still hidden.
     vi.restoreAllMocks();
     turnOn();
-    vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(roles());
+    const paused = vi
+      .spyOn(modelRolesService, "getModelRoles")
+      .mockResolvedValue(roles({ status: "paused", profile: "small" }));
+    const { unmount: unmountPaused } = renderWithProviders(
+      <ProjectBoard projectId={PROJECT_ID} conversations={[card]} />,
+    );
+    await waitFor(() => expect(paused).toHaveBeenCalled());
+    await screen.findByText("Retry flaky upload");
+    expect(
+      screen.queryByTestId("project-card-summary"),
+    ).not.toBeInTheDocument();
+    unmountPaused();
+
+    vi.restoreAllMocks();
+    turnOn();
+    vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(
+      roles({ status: "ready", profile: "small" }),
+    );
     renderWithProviders(
       <ProjectBoard projectId={PROJECT_ID} conversations={[card]} />,
     );

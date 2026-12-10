@@ -27,6 +27,19 @@ export const useModelRoles = () => {
   });
 };
 
+/**
+ * Whether the helper may show its niceties: the feature is on and the
+ * helper is ready (not off, paused for the day or failing).
+ */
+export const useHelperReady = () => {
+  const enabled = useIntelligentUi();
+  const { data } = useModelRoles();
+  return (
+    enabled &&
+    !!data?.roles.some((r) => r.role === "helper" && r.status === "ready")
+  );
+};
+
 export const useUpdateModelRoles = () => {
   const queryClient = useQueryClient();
   const { backend } = useActiveBackend();
