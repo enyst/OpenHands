@@ -98,17 +98,21 @@ export function NewProjectModal({ onClose, onCreated }: NewProjectModalProps) {
   const { mutate: create, isPending } = useMutation({
     mutationFn: async () => {
       const environment = getActiveBackend();
-      // The coordinator works in the folder picked; with none, the server
-      // makes one for the project, which archiving the project removes.
+      // The coordinator works in the folder picked. With none, a server that
+      // can archive makes one for the project and removes it on archive; an
+      // older server needs a new folder like any new conversation gets.
       // It also asks for approval as the user's settings say, like any chat;
       // the workers it starts inherit that from it.
       const [workingDir, settings] = await Promise.all([
-        workspace
-          ? resolveNewConversationWorkspace({
-              conversationId: randomUUID(),
-              workingDir: workspace,
-            }).then((resolved) => resolved.workingDir)
-          : undefined,
+        (async () => {
+          if (!workspace && (await ProjectsService.makesProjectFolders()))
+            return undefined;
+          const resolved = await resolveNewConversationWorkspace({
+            conversationId: randomUUID(),
+            workingDir: workspace || undefined,
+          });
+          return resolved.workingDir;
+        })(),
         SettingsService.getSettings(),
       ]);
       assertActiveEnvironment(environment);

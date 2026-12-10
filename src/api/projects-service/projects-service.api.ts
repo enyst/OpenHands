@@ -10,6 +10,7 @@
 import { HttpClient } from "@openhands/typescript-client";
 import {
   ProjectsClient,
+  ServerClient,
   projectIdKey,
   type CreateProjectRequest,
   type NewProjectCoordinator,
@@ -51,6 +52,8 @@ export const isArchivedProject = (project: Pick<Project, "archived_at">) =>
  * is open. An older server sends no such field, and its Delete keeps the
  * conversations.
  */
+const PROJECTS_ARCHIVE_CAPABILITY = "projects_archive_v1";
+
 export const supportsProjectEndings = (project: Project) =>
   "archived_at" in project;
 export type {
@@ -106,18 +109,33 @@ class ProjectsService {
     return client().updateProject(projectId, input);
   }
 
-  /** Delete a project with its conversations, files and memory. */
   /**
-   * Delete a project with its conversations, files and memory.
-   * `with_conversations=true` says the user was told the conversations go
-   * too; an older server ignores it and keeps them.
+   * Whether the server makes a project's folder when none is picked, and
+   * can archive projects (`projects_archive_v1`). An older server needs the
+   * coordinator's `working_dir` and has no archive.
+   */
+  static async makesProjectFolders(): Promise<boolean> {
+    const info = await new ServerClient(
+      getAgentServerClientOptions(),
+    ).getServerInfo();
+    return info.capabilities?.includes(PROJECTS_ARCHIVE_CAPABILITY) === true;
+  }
+
+  /**
+   * Delete a project with its files and memory.
+   * `withConversations` sends the consent the server needs to delete the
+   * conversations too: only when the user was told they go. Without it the
+   * server refuses (422) and nothing is deleted.
    * TODO: use `ProjectsClient.deleteProject` after an SDK release that sends it.
    */
-  static async deleteProject(projectId: string): Promise<void> {
+  static async deleteProject(
+    projectId: string,
+    { withConversations }: { withConversations: boolean },
+  ): Promise<void> {
     const http = new HttpClient(getAgentServerHttpClientOptions());
     await http.delete(
       `/api/projects/${encodeURIComponent(projectIdKey(projectId))}`,
-      { params: { with_conversations: true } },
+      withConversations ? { params: { with_conversations: true } } : undefined,
     );
   }
 

@@ -81,11 +81,18 @@ export function EditProjectModal({
     onError: (error) =>
       displayApiErrorToast(error, t(I18nKey.PROJECTS$UPDATE_FAILED)),
   });
+  // An older server can't archive, and its Delete keeps the conversations.
+  const endings = supportsProjectEndings(project);
   const end = useMutation({
     mutationFn: async (ending: ProjectEnding) => {
       if (ending === "archive")
         await ProjectsService.archiveProject(project.id);
-      else await ProjectsService.deleteProject(project.id);
+      // Consent to delete the conversations only when the confirmation
+      // said they go.
+      else
+        await ProjectsService.deleteProject(project.id, {
+          withConversations: endings,
+        });
       return ending;
     },
     meta: { disableToast: true },
@@ -103,9 +110,6 @@ export function EditProjectModal({
   // An archived project is read-only: no rename, no new goal.
   const archived = isArchivedProject(project);
   const canSave = name.trim().length > 0 && !busy && !archived;
-  // An older server can't archive, and its Delete keeps the conversations.
-  const endings = supportsProjectEndings(project);
-
   if (confirming) {
     const deleting = confirming === "delete";
     return (

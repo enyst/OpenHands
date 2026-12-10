@@ -210,7 +210,7 @@ describe("Projects in the sidebar", () => {
     await userEvent.click(screen.getByTestId("sidebar-project-delete"));
     expect(screen.queryByTestId("edit-project-modal")).toBeNull();
     await userEvent.click(screen.getByText(I18nKey.BUTTON$DELETE));
-    expect(remove).toHaveBeenCalledWith(QUIET);
+    expect(remove).toHaveBeenCalledWith(QUIET, { withConversations: true });
   });
 
   it("Archive asks with the conversation count, then archives", async () => {
@@ -269,6 +269,9 @@ describe("Projects in the sidebar", () => {
       coordinator: null,
       conversations: [],
     });
+    const remove = vi
+      .spyOn(ProjectsService, "deleteProject")
+      .mockResolvedValue(undefined);
     renderSidebar();
 
     fireEvent.contextMenu(await screen.findByTestId("sidebar-project"));
@@ -279,6 +282,10 @@ describe("Projects in the sidebar", () => {
         text.startsWith(I18nKey.PROJECTS$DELETE_KEEPS_CONVERSATIONS_CONFIRM),
       ),
     ).toBeInTheDocument();
+    // What the user confirmed: an upgraded server refuses rather than delete
+    // the conversations.
+    await userEvent.click(screen.getByText(I18nKey.BUTTON$DELETE));
+    expect(remove).toHaveBeenCalledWith(QUIET, { withConversations: false });
   });
 
   it("in the collapsed rail, the Projects icon shows them in a popover", async () => {

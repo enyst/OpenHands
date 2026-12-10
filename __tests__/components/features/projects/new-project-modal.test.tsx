@@ -92,6 +92,7 @@ async function createProject() {
 describe("NewProjectModal", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(ProjectsService, "makesProjectFolders").mockResolvedValue(true);
     agentProfiles.profiles = [];
     __resetActiveStoreForTests();
     setRegisteredBackends([...BACKENDS]);
@@ -186,6 +187,19 @@ describe("NewProjectModal", () => {
     ).map((option) => option.textContent);
     expect(options).toContain("Builder");
     expect(options).not.toContain("Claude Code");
+  });
+
+  it("lets the server make the folder when none is picked", async () => {
+    withConversationSettings({ confirmation_mode: false });
+    const coordinator = await createProject();
+    expect(coordinator?.working_dir).toBeUndefined();
+  });
+
+  it("on a server that can't make the folder, makes a new one as for any conversation", async () => {
+    vi.spyOn(ProjectsService, "makesProjectFolders").mockResolvedValue(false);
+    withConversationSettings({ confirmation_mode: false });
+    const coordinator = await createProject();
+    expect(coordinator?.working_dir).toBe("/work/new");
   });
 
   it("starts the coordinator with the user's approval settings", async () => {

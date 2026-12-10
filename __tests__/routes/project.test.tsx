@@ -76,6 +76,7 @@ describe("ProjectPage", () => {
       description: "Get Insider ready for people to try",
       coordinator_conversation_id: COORDINATOR_ID,
       worker_agent_profile_id: null,
+      archived_at: null,
       created_at: "2026-11-09T09:00:00Z",
       updated_at: "2026-11-09T09:00:00Z",
     });
@@ -431,7 +432,11 @@ describe("ProjectPage", () => {
     await userEvent.click(screen.getByTestId("edit-project-delete"));
     expect(remove).not.toHaveBeenCalled();
     await userEvent.click(screen.getByTestId("confirm-button"));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith(PROJECT_ID));
+    await waitFor(() =>
+      expect(remove).toHaveBeenCalledWith(PROJECT_ID, {
+        withConversations: true,
+      }),
+    );
   });
   it("shows an archived project as read-only", async () => {
     setProjectsFeature(true);
