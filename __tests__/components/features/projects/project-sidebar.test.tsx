@@ -140,14 +140,50 @@ describe("Sidebar in a project view", () => {
     );
   });
 
-  it("marks where the user is and shows the question it waits on", async () => {
+  it("marks the open row and says where each conversation stands", async () => {
     renderSidebar();
     const coordinator = await rowOf("PROJECTS$COORDINATOR");
     expect(coordinator).toHaveAttribute("aria-current", "page");
-    expect(coordinator).toHaveTextContent("PROJECTS$YOU_ARE_HERE · ");
+    // The open row is marked by its look alone; its line is its state.
+    expect(
+      within(coordinator).getByTestId("project-conversation-status"),
+    ).toHaveTextContent(/^PROJECTS\$GROUP_IDLE$/);
     expect(await rowOf("Rate-limit login")).toHaveTextContent(
       "PROJECTS$ASKS 5 or 10 tries per minute?",
     );
+    expect(screen.queryByTestId("project-conversation-summary")).toBeNull();
+  });
+
+  it("adds the Helper's line on what each conversation last did, with the Intelligent interface on", async () => {
+    vi.spyOn(
+      experimentalFeaturesService,
+      "listExperimentalFeatures",
+    ).mockResolvedValue([
+      { key: "projects", label: "Projects", description: "", enabled: true },
+      {
+        key: "intelligent_ui",
+        label: "Intelligent interface",
+        description: "",
+        enabled: true,
+      },
+    ] as Awaited<
+      ReturnType<typeof experimentalFeaturesService.listExperimentalFeatures>
+    >);
+    vi.spyOn(ProjectsService, "listConversations").mockResolvedValue({
+      ...BOARD,
+      coordinator: {
+        ...BOARD.coordinator!,
+        summary: "Started two workers on login retry and rate limits",
+      } as typeof BOARD.coordinator,
+    });
+    renderSidebar();
+    const coordinator = await rowOf("PROJECTS$COORDINATOR");
+    expect(
+      await within(coordinator).findByTestId("project-conversation-summary"),
+    ).toHaveTextContent("✦Started two workers on login retry and rate limits");
+    expect(
+      within(coordinator).getByTestId("project-conversation-status"),
+    ).toHaveTextContent(/^PROJECTS\$GROUP_IDLE$/);
   });
 
   it("moves an idle conversation with a pull request ready for the user to Needs you", async () => {

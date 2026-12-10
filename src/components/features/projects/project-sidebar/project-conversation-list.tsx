@@ -32,6 +32,9 @@ import {
 import { formatTimeDelta } from "#/utils/format-time-delta";
 import { conversationStateLabel } from "#/utils/project-conversation-state";
 import { cn } from "#/utils/utils";
+import type { SummarizedProjectConversation } from "#/api/model-roles-service/model-roles-service.api";
+import { HelperMark } from "#/components/features/intelligent-ui/helper-mark";
+import { useIntelligentUi, useModelRoles } from "#/hooks/query/use-model-roles";
 import { ProjectPanelGroup } from "#/components/features/projects/project-panel/project-panel-group";
 import {
   ATTENTION_LABEL,
@@ -47,6 +50,12 @@ import {
 } from "#/utils/project-board-group";
 
 type StateMark = BoardGroupId;
+
+interface HelperSummary {
+  text: string;
+  model: string | null | undefined;
+  costPerUse: number | null | undefined;
+}
 
 /** How much of the circle is filled: none, half, three quarters, or all. */
 const MARK_FILL: Record<StateMark, string | null> = {
@@ -88,8 +97,9 @@ function StateIcon({ mark }: { mark: StateMark }) {
 
 /**
  * The one muted line under a title: the question it waits on, else the pull
- * request that moved it to Needs you, else why it resolved, else its state.
- * The age sits beside the title.
+ * request that moved it to Needs you, else why it resolved, else its state
+ * (Working, Idle, Resolved, or what stopped it). The age sits beside the
+ * title; the Helper's line on what it last did, if any, sits below.
  */
 function StatusLine({
   conversation,
@@ -221,6 +231,7 @@ function ConversationRow({
   isCurrent,
   fileCount,
   statuses,
+  helperSummary,
 }: {
   conversation: ProjectConversation;
   mark: StateMark;
@@ -228,6 +239,8 @@ function ConversationRow({
   isCurrent: boolean;
   fileCount: number;
   statuses: Map<string, PullRequestStatus>;
+  /** The Helper's line on what it last did, when a Helper is set. */
+  helperSummary: HelperSummary | null;
 }) {
   const { t } = useTranslation("openhands");
   const id = projectIdKey(conversation.conversation_id);
@@ -267,9 +280,20 @@ function ConversationRow({
             data-testid="project-conversation-status"
             className="line-clamp-2 text-xs text-muted"
           >
-            {isCurrent ? `${t(I18nKey.PROJECTS$YOU_ARE_HERE)} · ` : null}
             <StatusLine conversation={conversation} statuses={statuses} />
           </span>
+          {helperSummary ? (
+            <span
+              data-testid="project-conversation-summary"
+              className="line-clamp-2 text-xs text-foreground/80"
+            >
+              <HelperMark
+                model={helperSummary.model}
+                costPerUse={helperSummary.costPerUse}
+              />
+              {helperSummary.text}
+            </span>
+          ) : null}
         </span>
       </NavigationLink>
       {hasMarks ? (
@@ -311,6 +335,9 @@ export function ProjectConversationList({
   const { t } = useTranslation("openhands");
   const { data: board, isError } = useProjectConversations(projectId);
   const { data: artifacts } = useProjectArtifacts(projectId);
+  const intelligentUi = useIntelligentUi();
+  const { data: roles } = useModelRoles();
+  const helper = roles?.roles.find((role) => role.role === "helper");
   const current = conversationId ? projectIdKey(conversationId) : null;
   const pullRequests = React.useMemo(
     () =>
@@ -344,6 +371,9 @@ export function ProjectConversationList({
 
   const row = (conversation: ProjectConversation, title: string) => {
     const key = projectIdKey(conversation.conversation_id);
+    const summary = intelligentUi
+      ? (conversation as SummarizedProjectConversation).summary
+      : null;
     return (
       <ConversationRow
         key={key}
@@ -353,6 +383,15 @@ export function ProjectConversationList({
         isCurrent={key === current}
         fileCount={fileCounts.get(key) ?? 0}
         statuses={statuses}
+        helperSummary={
+          summary
+            ? {
+                text: summary,
+                model: helper?.model,
+                costPerUse: helper?.cost_per_use,
+              }
+            : null
+        }
       />
     );
   };
