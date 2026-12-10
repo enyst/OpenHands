@@ -18,6 +18,9 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { forkConversationMutationKey } from "#/hooks/mutation/use-fork-conversation";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import { experimentalFeaturesService } from "#/api/experimental-features-service/experimental-features-service.api";
+import { experimentalFeaturesQueryKey } from "#/hooks/query/use-experimental-features";
 
 // Capture the filters the row passes to `useIsMutating` (while still running the
 // real hook), so a test can assert the row never subscribes to a shared key.
@@ -71,6 +74,13 @@ vi.mock("#/context/navigation-context", async (importActual) => ({
     currentPath: navigationState.currentPath,
     getCurrentPath: navigationState.getCurrentPath,
   }),
+}));
+
+const projectsFlag = vi.hoisted(() => ({ enabled: false }));
+
+vi.mock("#/hooks/query/use-projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#/hooks/query/use-projects")>()),
+  useProjectsEnabled: () => projectsFlag.enabled,
 }));
 
 // test-utils re-inits i18n with empty resources, so `t()` returns the key —
@@ -132,15 +142,30 @@ describe("UserAssistantEventMessage — branch action", () => {
     navigationState.currentPath = `/conversations/${CONVERSATION_ID}`;
     navigationState.getCurrentPath = undefined;
 
-    useActiveBackendMock.mockReturnValue({
-      backend: { kind: "local" },
-      orgId: null,
-    });
+    // The conversation query only runs for the backend that is really active.
+    useActiveBackendMock.mockReturnValue(getActiveBackend());
     useOptionalConversationIdMock.mockReturnValue({
       conversationId: CONVERSATION_ID,
     });
 
     ConversationService.setCurrentConversation(null);
+    projectsFlag.enabled = false;
+    // Branch is offered once the conversation's tags and the experimental
+    // switches are known: a plain conversation on a server with none on.
+    vi.spyOn(
+      AgentServerConversationService,
+      "batchGetAppConversations",
+    ).mockResolvedValue([
+      {
+        id: CONVERSATION_ID,
+        title: "Plain",
+        tags: {},
+      } as unknown as AppConversation,
+    ]);
+    vi.spyOn(
+      experimentalFeaturesService,
+      "listExperimentalFeatures",
+    ).mockResolvedValue([]);
 
     forkSpy = vi
       .spyOn(AgentServerConversationService, "forkConversation")
@@ -164,7 +189,7 @@ describe("UserAssistantEventMessage — branch action", () => {
 
     // Actions only appear on hover.
     fireEvent.mouseEnter(screen.getByTestId("agent-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith("/conversations/fork-123"),
@@ -200,13 +225,18 @@ describe("UserAssistantEventMessage — branch action", () => {
     const { rerender } = renderWithProviders(page());
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith("/conversations/fork-123"),
     );
     expect(parentSpy).toHaveBeenCalledWith("conv-1", "evt-user");
-    expect(forkSpy).toHaveBeenCalledWith("conv-1", "evt-parent", undefined);
+    // The composer tracks the open conversation, so the fork is titled.
+    expect(forkSpy).toHaveBeenCalledWith(
+      "conv-1",
+      "evt-parent",
+      "Plain (branch)",
+    );
 
     // The router commits the new route after the click handler's own tasks.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -226,7 +256,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     renderMessage(makeEvent("user", "evt-user"));
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith("/conversations/fork-123"),
@@ -243,7 +273,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     renderMessage(makeEvent("user", "evt-user"));
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     await waitFor(() =>
       expect(forkSpy).toHaveBeenCalledWith(
@@ -266,7 +296,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     renderMessage(makeEvent("user", "evt-user"));
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith("/conversations/fork-123"),
@@ -278,7 +308,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     renderMessage(makeImageOnlyEvent("evt-img"));
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     // No text to edit → branch at the message (inclusive), no parent lookup,
     // no prefill, so the image is not dropped.
@@ -299,7 +329,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     renderMessage(makeEvent("user", "evt-user"));
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     await waitFor(() =>
       expect(forkSpy).toHaveBeenCalledWith("conv-1", "evt-parent", undefined),
@@ -310,7 +340,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     renderMessage(makeEvent("user", "evt-user"));
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    const button = screen.getByRole("button", { name: BRANCH_LABEL });
+    const button = await screen.findByRole("button", { name: BRANCH_LABEL });
     fireEvent.click(button);
     fireEvent.click(button);
 
@@ -363,7 +393,7 @@ describe("UserAssistantEventMessage — branch action", () => {
 
     const { rerender } = renderWithProviders(tree(true));
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
     await waitFor(() => expect(forkSpy).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(screen.getByTestId("fork-count")).toHaveTextContent("1"),
@@ -376,7 +406,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     );
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     // Give the second click a chance to reach the service; it must not.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -424,7 +454,7 @@ describe("UserAssistantEventMessage — branch action", () => {
     );
 
     fireEvent.mouseEnter(screen.getByTestId("user-message"));
-    fireEvent.click(screen.getByRole("button", { name: BRANCH_LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: BRANCH_LABEL }));
 
     // The click in this conversation must reach the service despite the other
     // conversation's fork being in flight.
@@ -478,5 +508,108 @@ describe("UserAssistantEventMessage — branch action", () => {
     for (const filters of isMutatingFilters) {
       expect(filters).not.toHaveProperty("mutationKey");
     }
+  });
+
+  describe("in a project's conversation", () => {
+    const projectConversation = {
+      id: CONVERSATION_ID,
+      title: "Coordinator",
+      tags: { project: "0123456789abcdef0123456789abcdef" },
+    } as unknown as AppConversation;
+
+    beforeEach(() => {
+      vi.spyOn(
+        AgentServerConversationService,
+        "batchGetAppConversations",
+      ).mockResolvedValue([projectConversation]);
+    });
+
+    it("hides Branch while Projects is on", async () => {
+      projectsFlag.enabled = true;
+      renderMessage(makeEvent("agent", "evt-agent"));
+      fireEvent.mouseEnter(screen.getByTestId("agent-message"));
+
+      await waitFor(() =>
+        expect(
+          AgentServerConversationService.batchGetAppConversations,
+        ).toHaveBeenCalled(),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: BRANCH_LABEL })).toBeNull(),
+      );
+    });
+
+    it("keeps Branch hidden while the experimental switches load", async () => {
+      let answer: (features: []) => void = () => {};
+      vi.spyOn(
+        experimentalFeaturesService,
+        "listExperimentalFeatures",
+      ).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      renderMessage(makeEvent("agent", "evt-agent"));
+      fireEvent.mouseEnter(screen.getByTestId("agent-message"));
+
+      await waitFor(() =>
+        expect(
+          AgentServerConversationService.batchGetAppConversations,
+        ).toHaveBeenCalled(),
+      );
+      // Give the conversation query time to settle: still no Branch.
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.queryByRole("button", { name: BRANCH_LABEL })).toBeNull();
+
+      // Projects turns out to be off: Branch appears.
+      await act(async () => {
+        answer([]);
+      });
+      expect(
+        await screen.findByRole("button", { name: BRANCH_LABEL }),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps Branch hidden when the Projects setting cannot be loaded", async () => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      vi.mocked(
+        experimentalFeaturesService.listExperimentalFeatures,
+      ).mockRejectedValueOnce(new Error("Settings unavailable"));
+      renderWithProviders(
+        <QueryClientProvider client={client}>
+          <UserAssistantEventMessage
+            event={makeEvent("agent", "evt-agent")}
+            isLastMessage={false}
+            isFromPlanningAgent={false}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.mouseEnter(screen.getByTestId("agent-message"));
+
+      const queryKey = experimentalFeaturesQueryKey(getActiveBackend().backend);
+      await waitFor(() =>
+        expect(client.getQueryState(queryKey)?.status).toBe("error"),
+      );
+      expect(screen.queryByRole("button", { name: BRANCH_LABEL })).toBeNull();
+
+      // Retrying confirms Projects is off, so the same row regains Branch.
+      await act(() => client.invalidateQueries({ queryKey }));
+      expect(
+        await screen.findByRole("button", { name: BRANCH_LABEL }),
+      ).toBeVisible();
+    });
+
+    it("keeps Branch while Projects is off", async () => {
+      renderMessage(makeEvent("agent", "evt-agent"));
+      fireEvent.mouseEnter(screen.getByTestId("agent-message"));
+
+      expect(
+        await screen.findByRole("button", { name: BRANCH_LABEL }),
+      ).toBeInTheDocument();
+    });
   });
 });
