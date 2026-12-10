@@ -59,8 +59,8 @@ export function CustomChatInput({
   // The helper model's suggested next message (Intelligent interface): shown
   // as ghost text while the input is empty, taken into the input with Tab.
   const suggestion = useComposerSuggestionStore((s) => s.suggestion);
-  const ghost = disabled ? null : suggestion;
   const {
+    conversationMode,
     submittedMessage,
     clearAllFiles,
     setShouldHideSuggestions,
@@ -68,6 +68,7 @@ export function CustomChatInput({
     images,
     files,
   } = useConversationStore();
+  const ghost = disabled || conversationMode === "plan" ? null : suggestion;
 
   // Note: we intentionally do NOT disable the input when the conversation is
   // in an ERROR/STUCK execution state. Users should be able to send a follow-up

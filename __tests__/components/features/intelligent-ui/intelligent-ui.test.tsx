@@ -6,6 +6,8 @@ import ExperimentalSettingsScreen from "#/routes/experimental-settings";
 import ModelRolesSettingsScreen from "#/routes/model-roles-settings";
 import { SuggestedReplies } from "#/components/features/intelligent-ui/suggested-replies";
 import { CustomChatInput } from "#/components/features/chat/custom-chat-input";
+import { useComposerSuggestionStore } from "#/stores/composer-suggestion-store";
+import { useConversationStore } from "#/stores/conversation-store";
 import { ProjectBoard } from "#/components/features/projects/project-board";
 import { experimentalFeaturesService } from "#/api/experimental-features-service/experimental-features-service.api";
 import {
@@ -209,6 +211,24 @@ describe("Intelligent interface", () => {
     await waitFor(() =>
       expect(input).toHaveAttribute("data-placeholder", PLACEHOLDER),
     );
+  });
+
+  it("keeps the Plan prompt and tabs past the empty composer with a Helper reply available", async () => {
+    useComposerSuggestionStore.getState().setSuggestion("Use ISO format.");
+    useConversationStore.getState().setConversationMode("plan");
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderWithProviders(<CustomChatInput onSubmit={onSubmit} />);
+    const input = screen.getByRole("textbox", {
+      name: "COMMON$LET_S_WORK_ON_A_PLAN",
+    });
+
+    await user.click(input);
+    await user.tab();
+
+    expect(input).toBeEmptyDOMElement();
+    expect(screen.getByTestId("chat-plus-button")).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("shows the helper's summary on a board card only with the feature on", async () => {
