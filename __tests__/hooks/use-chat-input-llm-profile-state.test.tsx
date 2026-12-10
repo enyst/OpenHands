@@ -106,6 +106,11 @@ vi.mock("#/api/cloud/settings-service.api", async (importOriginal) => ({
   fetchCloudIntegrationsConfig: fetchCloudIntegrationsConfigMock,
 }));
 
+const projects = vi.hoisted(() => ({ enabled: false }));
+vi.mock("#/hooks/query/use-projects", () => ({
+  useProjectsEnabled: () => projects.enabled,
+}));
+
 // eslint-disable-next-line import/first
 import {
   clearPendingHomeModelPick,
@@ -174,6 +179,7 @@ describe("useChatInputLlmProfileState", () => {
     clearPendingHomeModelPick();
     useIsMutatingMock.mockReturnValue(0);
     window.localStorage.clear();
+    projects.enabled = false;
   });
 
   const activeAgent = (name: string, llmProfileRef: string) =>
@@ -562,6 +568,48 @@ describe("useChatInputLlmProfileState", () => {
     });
     const { result } = renderState();
     expect(result.current.currentProfileName).toBe("Smart");
+  });
+
+  describe("with the judge's LLM profile saved", () => {
+    const JUDGE = {
+      name: "resolution_judge",
+      model: "gpt-6-luna",
+      base_url: null,
+      api_key_set: true,
+    };
+    beforeEach(() => {
+      useLlmProfilesMock.mockReturnValue({
+        data: { profiles: [...PROFILES, JUDGE], active_profile: "Fast" },
+        isLoading: false,
+      });
+      useActiveConversationMock.mockReturnValue({
+        data: { llm_model: "gpt-6-luna" },
+      });
+    });
+
+    it("names a conversation after the judge's profile while Projects is off", () => {
+      const { result } = renderState();
+      expect(result.current.currentProfileName).toBe("resolution_judge");
+    });
+
+    it("names it by its model, not the judge's profile, while Projects is on", () => {
+      projects.enabled = true;
+      const { result } = renderState();
+      expect(result.current.currentProfileName).toBe("gpt-6-luna");
+      expect(result.current.profiles.map((p) => p.name)).not.toContain(
+        "resolution_judge",
+      );
+    });
+
+    it("leaves the judge's profile out of the home menu while Projects is on", () => {
+      projects.enabled = true;
+      useOptionalConversationIdMock.mockReturnValue({ conversationId: null });
+      const { result } = renderState();
+      expect(result.current.profiles.map((p) => p.name)).toEqual([
+        "Fast",
+        "Smart",
+      ]);
+    });
   });
 
   it("falls back to the account active_profile when there is no conversation model", () => {

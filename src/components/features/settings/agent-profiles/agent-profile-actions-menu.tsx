@@ -28,6 +28,8 @@ interface AgentProfileActionsMenuProps {
   onDelete: () => void;
   /** Disables Delete and explains why. */
   deleteDisabledReason?: string;
+  /** Disables Set active and explains why. */
+  setActiveDisabledReason?: string;
   isActive: boolean;
   isActivating: boolean;
   onClose: () => void;
@@ -44,6 +46,7 @@ export function AgentProfileActionsMenu({
   onSetActive,
   onDelete,
   deleteDisabledReason,
+  setActiveDisabledReason,
   isActive,
   isActivating,
   onClose,
@@ -139,7 +142,8 @@ export function AgentProfileActionsMenu({
     [anchorElement, onClose],
   );
 
-  const setActiveDisabled = isActive || isActivating;
+  const setActiveDisabled =
+    isActive || isActivating || Boolean(setActiveDisabledReason);
   const isPortaled = Boolean(anchorElement);
 
   const menu = (
@@ -172,6 +176,7 @@ export function AgentProfileActionsMenu({
         onKeyDown={handleKeyDown}
         menuItemsRef={menuItemsRef}
         disabled={setActiveDisabled}
+        title={setActiveDisabledReason}
         testId="agent-profile-set-active"
       />
       <MenuItem

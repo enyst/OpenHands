@@ -9,6 +9,7 @@ import {
 } from "#/hooks/mutation/sync-agent-profiles";
 import { useAgentProfiles } from "#/hooks/query/use-agent-profiles";
 import { useAgentProfileAvailability } from "#/hooks/use-agent-profile-availability";
+import { useIsProjectLlmProfile } from "#/hooks/use-project-profiles";
 import type { ProfileInfo } from "@openhands/typescript-client";
 import { useOptionalConversationId } from "#/hooks/use-conversation-id";
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
@@ -249,7 +250,14 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
   const homeLlmProfile = useModelStore((s) => s.homeLlmProfile);
   const setHomeLlmProfile = useModelStore((s) => s.setHomeLlmProfile);
 
-  const allProfiles = data?.profiles ?? [];
+  const isProjectLlmProfile = useIsProjectLlmProfile();
+  // Projects' own LLM profiles (the judge's) are neither offered nor matched
+  // by model: a copy of the conversation's LLM would otherwise name it.
+  const allProfiles = useMemo(
+    () =>
+      (data?.profiles ?? []).filter((profile) => !isProjectLlmProfile(profile)),
+    [data?.profiles, isProjectLlmProfile],
+  );
   const profiles = useMemo(() => {
     if (!useConversationProfiles) {
       return allProfiles;

@@ -22,6 +22,9 @@ vi.mock("react-i18next", () => ({
         SETTINGS$PROFILE_SET_ACTIVE: "Set as active",
         SETTINGS$PROFILE_DELETE_TITLE: "Delete Profile",
         SETTINGS$AGENT_TYPE_ACP: "ACP",
+        SETTINGS$AGENT_PROFILE_PROJECTS_BADGE: "Projects",
+        SETTINGS$AGENT_PROFILE_PROJECTS_NOT_ACTIVE:
+          "Projects runs its coordinator and workers with this profile",
         SETTINGS$PROFILE_DELETE_CONFIRMATION: params?.name
           ? `Are you sure you want to delete "${params.name}"?`
           : "Are you sure you want to delete this profile?",
@@ -51,6 +54,11 @@ vi.mock("#/contexts/active-backend-context", () => ({
 const canManage = vi.hoisted(() => ({ value: true }));
 vi.mock("#/hooks/use-can-manage-org-profiles", () => ({
   useCanManageOrgProfiles: () => canManage.value,
+}));
+
+const projects = vi.hoisted(() => ({ enabled: false }));
+vi.mock("#/hooks/query/use-projects", () => ({
+  useProjectsEnabled: () => projects.enabled,
 }));
 
 const mockProfiles: AgentProfileSummary[] = [
@@ -89,6 +97,7 @@ describe("AgentProfilesManager", () => {
 
   beforeEach(() => {
     canManage.value = true;
+    projects.enabled = false;
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -241,6 +250,46 @@ describe("AgentProfilesManager", () => {
 
     expect(AgentProfilesService.activateProfile).toHaveBeenCalledWith("id-acp");
   });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])(
+    "marks a project's profiles and keeps them from being active while Projects is %s",
+    async (_, enabled) => {
+      projects.enabled = enabled;
+      vi.mocked(AgentProfilesService.listProfiles).mockResolvedValue({
+        profiles: [
+          mockProfiles[0],
+          { ...mockProfiles[0], id: "id-coord", name: "project-coordinator" },
+          { ...mockProfiles[0], id: "id-worker", name: "project-worker" },
+        ],
+        active_agent_profile_id: "id-oh",
+      });
+
+      renderManager();
+      await screen.findByText("project-coordinator");
+      expect(
+        screen.queryAllByTestId("agent-profile-projects-badge"),
+      ).toHaveLength(enabled ? 2 : 0);
+
+      const user = userEvent.setup();
+      await user.click(screen.getAllByTestId("agent-profile-menu-trigger")[1]);
+      // Still editable and deletable; only Set active is held back.
+      expect(screen.getByTestId("agent-profile-edit")).toBeEnabled();
+      expect(screen.getByTestId("agent-profile-delete")).toBeEnabled();
+      const setActive = screen.getByTestId("agent-profile-set-active");
+      if (enabled) {
+        expect(setActive).toBeDisabled();
+        expect(setActive).toHaveAttribute(
+          "title",
+          "Projects runs its coordinator and workers with this profile",
+        );
+      } else {
+        expect(setActive).toBeEnabled();
+      }
+    },
+  );
 
   it("opens the delete modal from the row menu", async () => {
     vi.mocked(AgentProfilesService.listProfiles).mockResolvedValue({
