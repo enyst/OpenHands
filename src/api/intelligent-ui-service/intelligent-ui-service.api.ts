@@ -2,31 +2,32 @@ import type { ProjectConversation } from "#/api/projects-service/projects-servic
 import { getAgentServerClientOptions } from "../agent-server-client-options";
 
 /**
- * The intelligent interface (experimental feature `intelligent_ui`): model
- * roles and the niceties of the helper model. Every route answers 404 while
- * the feature is off.
+ * The intelligent interface (experimental feature `intelligent_ui`): the
+ * helper model and its daily limit, set right under the feature's switch, and
+ * the niceties the helper makes. Every route answers 404 while the feature is
+ * off.
  *
  * Experimental: these routes ship in enyst/openhands-agent-server first, and
- * the typed `ModelRolesClient` that mirrors them is in its TypeScript client
- * but not in a released package yet. Until one is, this file calls the routes
- * with fetch (listed in no-direct-agent-server-calls.test.ts); the types below
- * are the client's, copied, and go when the package carries them.
+ * the typed `IntelligentUIClient` that mirrors them is in its TypeScript
+ * client but not in a released package yet. Until one is, this file calls the
+ * routes with fetch (listed in no-direct-agent-server-calls.test.ts); the
+ * types below are the client's, copied, and go when the package carries them.
  */
 
-export type ModelRoleName = "helper" | "decisions" | "oracle";
-export type ModelRoleStatus =
-  "off" | "default" | "ready" | "missing" | "paused" | "failing";
+/**
+ * `off`: nothing picked · `missing`: the picked profile was deleted ·
+ * `paused`: today's limit is spent · `failing`: its last calls failed.
+ */
+export type HelperStatus = "off" | "ready" | "missing" | "paused" | "failing";
 
-export interface ModelRoleInfo {
-  role: ModelRoleName;
+export interface HelperInfo {
   profile: string | null;
   model: string | null;
-  status: ModelRoleStatus;
+  status: HelperStatus;
   cost_per_use: number | null;
 }
 
 export interface HelperSpend {
-  daily_limit: number;
   today_cost: number;
   today_uses: number;
   week_cost: number;
@@ -36,23 +37,24 @@ export interface HelperSpend {
   last_error_at: string | null;
 }
 
-export interface ModelProfileChoice {
+export interface HelperProfileChoice {
   profile: string;
   model: string;
   cost_per_use: number | null;
 }
 
-export interface ModelRolesResponse {
-  roles: ModelRoleInfo[];
-  helper: HelperSpend;
-  choices: ModelProfileChoice[];
+export interface IntelligentUISettings {
+  helper: HelperInfo;
+  daily_limit: number;
+  spend: HelperSpend;
+  /** Every saved LLM profile, cheapest typical use first. */
+  choices: HelperProfileChoice[];
 }
 
-export interface ModelRolesUpdate {
-  helper?: string | null;
-  decisions?: string | null;
-  oracle?: string | null;
-  helper_daily_limit?: number;
+/** Fields left out keep their value; `helper_profile: null` turns the helper off. */
+export interface IntelligentUIUpdate {
+  helper_profile?: string | null;
+  daily_limit?: number;
 }
 
 export interface SuggestedReplies {
@@ -68,13 +70,13 @@ export type SummarizedProjectConversation = ProjectConversation & {
   summary?: string | null;
 };
 
-export class ModelRolesRequestError extends Error {
+export class IntelligentUIRequestError extends Error {
   constructor(
     public readonly status: number,
     detail: string,
   ) {
     super(detail || `Request failed with status ${status}`);
-    this.name = "ModelRolesRequestError";
+    this.name = "IntelligentUIRequestError";
   }
 }
 
@@ -100,19 +102,24 @@ async function request<T>(
     } catch {
       detail = "";
     }
-    throw new ModelRolesRequestError(response.status, detail);
+    throw new IntelligentUIRequestError(response.status, detail);
   }
   return (await response.json()) as T;
 }
 
-export const modelRolesService = {
-  getModelRoles: () => request<ModelRolesResponse>("GET", "/api/model-roles"),
-  updateModelRoles: (update: ModelRolesUpdate) =>
-    request<ModelRolesResponse>("PATCH", "/api/model-roles", update),
+export const intelligentUiService = {
+  getSettings: () =>
+    request<IntelligentUISettings>("GET", "/api/settings/intelligent-ui"),
+  updateSettings: (update: IntelligentUIUpdate) =>
+    request<IntelligentUISettings>(
+      "PATCH",
+      "/api/settings/intelligent-ui",
+      update,
+    ),
   testHelper: () =>
-    request<{ ok: boolean; roles: ModelRolesResponse }>(
+    request<{ ok: boolean; settings: IntelligentUISettings }>(
       "POST",
-      "/api/model-roles/helper/test",
+      "/api/settings/intelligent-ui/test",
     ),
   suggestedReplies: (conversationId: string) =>
     request<SuggestedReplies>(

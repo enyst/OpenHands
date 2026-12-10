@@ -3,7 +3,6 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "test-utils";
 import ExperimentalSettingsScreen from "#/routes/experimental-settings";
-import ModelRolesSettingsScreen from "#/routes/model-roles-settings";
 import { SuggestedReplies } from "#/components/features/intelligent-ui/suggested-replies";
 import { CustomChatInput } from "#/components/features/chat/custom-chat-input";
 import { useComposerSuggestionStore } from "#/stores/composer-suggestion-store";
@@ -11,10 +10,10 @@ import { useConversationStore } from "#/stores/conversation-store";
 import { ProjectBoard } from "#/components/features/projects/project-board";
 import { experimentalFeaturesService } from "#/api/experimental-features-service/experimental-features-service.api";
 import {
-  modelRolesService,
-  type ModelRoleInfo,
-  type ModelRolesResponse,
-} from "#/api/model-roles-service/model-roles-service.api";
+  intelligentUiService,
+  type HelperInfo,
+  type IntelligentUISettings,
+} from "#/api/intelligent-ui-service/intelligent-ui-service.api";
 import { PROJECT_ID, RETRY, member } from "../projects/project-fixtures";
 
 vi.mock("#/contexts/active-backend-context", () => ({
@@ -33,25 +32,19 @@ const feature = (enabled: boolean) => ({
   enabled,
 });
 
-const role = (
-  name: ModelRoleInfo["role"],
-  extra: Partial<ModelRoleInfo> = {},
-): ModelRoleInfo => ({
-  role: name,
-  profile: null,
-  model: null,
-  status: name === "decisions" ? "default" : "off",
-  cost_per_use: null,
-  ...extra,
-});
-
-const roles = (
-  helper: Partial<ModelRoleInfo> = {},
-  spend: Partial<ModelRolesResponse["helper"]> = {},
-): ModelRolesResponse => ({
-  roles: [role("helper", helper), role("decisions"), role("oracle")],
+const settings = (
+  helper: Partial<HelperInfo> = {},
+  spend: Partial<IntelligentUISettings["spend"]> = {},
+): IntelligentUISettings => ({
   helper: {
-    daily_limit: 0.25,
+    profile: null,
+    model: null,
+    status: "off",
+    cost_per_use: null,
+    ...helper,
+  },
+  daily_limit: 0.25,
+  spend: {
     today_cost: 0,
     today_uses: 0,
     week_cost: 0,
@@ -73,10 +66,10 @@ const turnOn = (enabled = true) =>
     .mockResolvedValue([feature(enabled)]);
 
 const readyHelper = () => {
-  vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(
-    roles({ profile: "small", status: "ready" }),
+  vi.spyOn(intelligentUiService, "getSettings").mockResolvedValue(
+    settings({ profile: "small", status: "ready" }),
   );
-  return vi.spyOn(modelRolesService, "suggestedReplies").mockResolvedValue({
+  return vi.spyOn(intelligentUiService, "suggestedReplies").mockResolvedValue({
     replies: ["Ship it", "Show me the diff"],
     for_event_id: "e1",
     profile: "small",
@@ -88,13 +81,13 @@ const readyHelper = () => {
 describe("Intelligent interface", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("asks for a helper model once turned on, cheapest first, and saves it", async () => {
+  it("shows the helper's fields under the switch once on, cheapest first, and saves them", async () => {
     turnOn();
-    vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(roles());
+    vi.spyOn(intelligentUiService, "getSettings").mockResolvedValue(settings());
     const update = vi
-      .spyOn(modelRolesService, "updateModelRoles")
+      .spyOn(intelligentUiService, "updateSettings")
       .mockResolvedValue(
-        roles({
+        settings({
           profile: "big",
           model: "anthropic/claude-opus-4-5",
           status: "ready",
@@ -104,46 +97,44 @@ describe("Intelligent interface", () => {
 
     renderWithProviders(<ExperimentalSettingsScreen />);
 
-    const choices = await screen.findAllByRole("radio");
-    expect(choices.map((c) => c.getAttribute("data-testid"))).toEqual([
-      "helper-choice-small",
-      "helper-choice-big",
+    await user.click(await screen.findByTestId("helper-profile"));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "INTELLIGENT_UI$OPTION_OFF",
+      expect.stringMatching(/^small · /),
+      expect.stringMatching(/^big · /),
     ]);
-    expect(choices[0]).toHaveAttribute("aria-checked", "true");
+    await user.click(options[2]);
+    expect(update).toHaveBeenCalledWith({ helper_profile: "big" });
 
-    await user.click(screen.getByTestId("helper-choice-big"));
     await user.clear(screen.getByTestId("helper-daily-limit"));
     await user.type(screen.getByTestId("helper-daily-limit"), "0.5");
-    await user.click(screen.getByTestId("helper-setup-save"));
-
-    expect(update).toHaveBeenCalledWith({
-      helper: "big",
-      helper_daily_limit: 0.5,
-    });
-    expect(await screen.findByTestId("helper-setup-done")).toBeInTheDocument();
+    await user.tab();
+    expect(update).toHaveBeenLastCalledWith({ daily_limit: 0.5 });
+    expect(await screen.findByTestId("helper-spend")).toBeInTheDocument();
   });
 
-  it("reads no model roles while the feature is off", async () => {
+  it("reads no helper settings while the feature is off", async () => {
     turnOn(false);
-    const get = vi.spyOn(modelRolesService, "getModelRoles");
+    const get = vi.spyOn(intelligentUiService, "getSettings");
 
     renderWithProviders(<ExperimentalSettingsScreen />);
 
     await screen.findByTestId("experimental-switch-intelligent_ui");
-    expect(screen.queryByTestId("helper-setup")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("helper-settings")).not.toBeInTheDocument();
     expect(get).not.toHaveBeenCalled();
   });
 
   it("says when the niceties are paused for the day", async () => {
     turnOn();
-    vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(
-      roles(
+    vi.spyOn(intelligentUiService, "getSettings").mockResolvedValue(
+      settings(
         { profile: "small", model: "deepseek/deepseek-chat", status: "paused" },
         { today_cost: 0.25 },
       ),
     );
 
-    renderWithProviders(<ModelRolesSettingsScreen />);
+    renderWithProviders(<ExperimentalSettingsScreen />);
 
     expect(await screen.findByTestId("helper-paused")).toBeInTheDocument();
     expect(screen.queryByTestId("helper-failing")).not.toBeInTheDocument();
@@ -151,18 +142,20 @@ describe("Intelligent interface", () => {
 
   it("shows why the helper fails and tests it again", async () => {
     turnOn();
-    const failing = roles(
+    const failing = settings(
       { profile: "small", model: "deepseek/deepseek-chat", status: "failing" },
       { last_error: "AuthenticationError: 401 invalid key" },
     );
-    vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(failing);
-    const test = vi.spyOn(modelRolesService, "testHelper").mockResolvedValue({
-      ok: true,
-      roles: roles({ profile: "small", status: "ready" }),
-    });
+    vi.spyOn(intelligentUiService, "getSettings").mockResolvedValue(failing);
+    const test = vi
+      .spyOn(intelligentUiService, "testHelper")
+      .mockResolvedValue({
+        ok: true,
+        settings: settings({ profile: "small", status: "ready" }),
+      });
     const user = userEvent.setup();
 
-    renderWithProviders(<ModelRolesSettingsScreen />);
+    renderWithProviders(<ExperimentalSettingsScreen />);
 
     await user.click(await screen.findByTestId("helper-test-again"));
 
@@ -236,7 +229,7 @@ describe("Intelligent interface", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it.each(["Intelligent interface", "Helper role"])(
+  it.each(["Intelligent interface", "Helper"])(
     "stops showing and accepting a cached reply when %s is turned off",
     async (setting) => {
       const listFeatures = turnOn();
@@ -247,11 +240,7 @@ describe("Intelligent interface", () => {
         <>
           <SuggestedReplies conversationId="c1" lastEventId="e1" waiting />
           <CustomChatInput onSubmit={onSubmit} placeholder={PLACEHOLDER} />
-          {setting === "Intelligent interface" ? (
-            <ExperimentalSettingsScreen />
-          ) : (
-            <ModelRolesSettingsScreen />
-          )}
+          <ExperimentalSettingsScreen />
         </>,
       );
       const input = await screen.findByRole("textbox", { name: /Ship it/ });
@@ -266,10 +255,10 @@ describe("Intelligent interface", () => {
           screen.getByTestId("experimental-switch-intelligent_ui"),
         );
       } else {
-        vi.spyOn(modelRolesService, "updateModelRoles").mockResolvedValue(
-          roles(),
+        vi.spyOn(intelligentUiService, "updateSettings").mockResolvedValue(
+          settings(),
         );
-        await user.click(screen.getByTestId("model-role-input-helper"));
+        await user.click(await screen.findByTestId("helper-profile"));
         await user.click(
           await screen.findByRole("option", {
             name: "INTELLIGENT_UI$OPTION_OFF",
@@ -308,8 +297,8 @@ describe("Intelligent interface", () => {
     vi.restoreAllMocks();
     turnOn();
     const paused = vi
-      .spyOn(modelRolesService, "getModelRoles")
-      .mockResolvedValue(roles({ status: "paused", profile: "small" }));
+      .spyOn(intelligentUiService, "getSettings")
+      .mockResolvedValue(settings({ status: "paused", profile: "small" }));
     const { unmount: unmountPaused } = renderWithProviders(
       <ProjectBoard projectId={PROJECT_ID} conversations={[card]} />,
     );
@@ -322,8 +311,8 @@ describe("Intelligent interface", () => {
 
     vi.restoreAllMocks();
     turnOn();
-    vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(
-      roles({ status: "ready", profile: "small" }),
+    vi.spyOn(intelligentUiService, "getSettings").mockResolvedValue(
+      settings({ status: "ready", profile: "small" }),
     );
     renderWithProviders(
       <ProjectBoard projectId={PROJECT_ID} conversations={[card]} />,

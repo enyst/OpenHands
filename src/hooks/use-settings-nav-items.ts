@@ -10,7 +10,6 @@ import { isSettingsPageHidden } from "#/utils/settings-utils";
 import { I18nKey } from "#/i18n/declaration";
 import { useActiveBackend } from "#/contexts/active-backend-context";
 import { getLockedCloudHost } from "#/api/agent-server-config";
-import { useIntelligentUi } from "#/hooks/query/use-model-roles";
 
 export type SettingsNavRenderedItem =
   | {
@@ -23,12 +22,7 @@ export type SettingsNavRenderedItem =
 // Locally each agent profile owns these settings.
 const PROFILE_OWNED_SETTINGS_PATHS = new Set(["/settings/condenser"]);
 // Experimental features live on a local agent server; Cloud has none yet.
-const LOCAL_ONLY_SETTINGS_PATHS = new Set([
-  "/settings/experimental",
-  "/settings/model-roles",
-]);
-// Shown only while the intelligent interface (experimental) is on.
-const INTELLIGENT_UI_SETTINGS_PATH = "/settings/model-roles";
+const LOCAL_ONLY_SETTINGS_PATHS = new Set(["/settings/experimental"]);
 
 export function useSettingsNavItems(): SettingsNavRenderedItem[] {
   const { data: config } = useConfig();
@@ -40,7 +34,6 @@ export function useSettingsNavItems(): SettingsNavRenderedItem[] {
   // Locked-to-Cloud (SaaS / self-hosted OHE) lists only the Application page;
   // the OHE settings shell behind "All Cloud Settings" owns the rest (OHE-3168).
   const isLockedToCloud = getLockedCloudHost() !== null;
-  const intelligentUi = useIntelligentUi();
 
   return OSS_NAV_ITEMS.filter(
     (item) =>
@@ -49,8 +42,7 @@ export function useSettingsNavItems(): SettingsNavRenderedItem[] {
       (backend.kind === "cloud" ||
         !PROFILE_OWNED_SETTINGS_PATHS.has(item.to)) &&
       (backend.kind === "local" || !LOCAL_ONLY_SETTINGS_PATHS.has(item.to)) &&
-      (!!currentMember || item.to !== MEMBERS_SETTINGS_PATH) &&
-      (intelligentUi || item.to !== INTELLIGENT_UI_SETTINGS_PATH),
+      (!!currentMember || item.to !== MEMBERS_SETTINGS_PATH),
   ).map((item) => {
     const renamedItem =
       item.to === "/settings"

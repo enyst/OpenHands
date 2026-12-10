@@ -32,9 +32,9 @@ import {
 import { formatTimeDelta } from "#/utils/format-time-delta";
 import { conversationStateLabel } from "#/utils/project-conversation-state";
 import { cn } from "#/utils/utils";
-import type { SummarizedProjectConversation } from "#/api/model-roles-service/model-roles-service.api";
+import type { SummarizedProjectConversation } from "#/api/intelligent-ui-service/intelligent-ui-service.api";
 import { HelperMark } from "#/components/features/intelligent-ui/helper-mark";
-import { useHelperReady } from "#/hooks/query/use-model-roles";
+import { useHelperReady } from "#/hooks/query/use-intelligent-ui";
 import { ProjectPanelGroup } from "#/components/features/projects/project-panel/project-panel-group";
 import {
   ATTENTION_LABEL,

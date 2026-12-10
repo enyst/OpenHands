@@ -3,7 +3,6 @@ import {
   Brain,
   Container,
   FlaskConical,
-  Sparkles,
   Route as RouteIcon,
   Shield,
   Users,
@@ -100,13 +99,6 @@ export const OSS_NAV_ITEMS: SettingsNavItem[] = [
     to: "/settings/experimental",
     text: "SETTINGS$NAV_EXPERIMENTAL",
     subtitle: "SETTINGS$PAGE_EXPERIMENTAL_SUBLINE",
-  },
-  {
-    // Listed only while the intelligent interface is on (useSettingsNavItems).
-    icon: <Sparkles className="size-4" strokeWidth={2} aria-hidden />,
-    to: "/settings/model-roles",
-    text: "SETTINGS$NAV_MODEL_ROLES",
-    subtitle: "SETTINGS$PAGE_MODEL_ROLES_SUBLINE",
   },
 ];
 
