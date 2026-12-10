@@ -1,6 +1,7 @@
 {
   "en": {
     "title": "Sign in to OpenHands",
+    "intro": "Continue to your workspace and conversations.",
     "provider": "Sign in with {provider}",
     "guest": "Look around as guest",
     "guestNote": "A guest can read everything here, including every conversation and anything an agent printed, but cannot change anything.",
@@ -25,6 +26,7 @@
   },
   "ar": {
     "title": "تسجيل الدخول إلى OpenHands",
+    "intro": "تابع إلى مساحة العمل والمحادثات.",
     "provider": "تسجيل الدخول باستخدام {provider}",
     "guest": "التصفح كضيف",
     "guestNote": "يمكن للضيف قراءة كل شيء هنا، بما في ذلك جميع المحادثات وكل ما عرضه أي وكيل، ولا يمكنه تغيير أي شيء.",
@@ -49,6 +51,7 @@
   },
   "ja": {
     "title": "OpenHands にサインイン",
+    "intro": "ワークスペースと会話にアクセスできます。",
     "provider": "{provider} でサインイン",
     "guest": "ゲストとして閲覧",
     "guestNote": "ゲストはすべての会話やエージェントの出力を含むすべての内容を閲覧できますが、変更はできません。",
@@ -73,6 +76,7 @@
   },
   "zh-CN": {
     "title": "登录 OpenHands",
+    "intro": "继续访问你的工作区和对话。",
     "provider": "使用 {provider} 登录",
     "guest": "以访客身份浏览",
     "guestNote": "访客可以查看这里的所有内容，包括所有对话和智能体输出的全部信息，但不能更改任何内容。",
@@ -97,6 +101,7 @@
   },
   "zh-TW": {
     "title": "登入 OpenHands",
+    "intro": "繼續前往你的工作區與對話。",
     "provider": "使用 {provider} 登入",
     "guest": "以訪客身分瀏覽",
     "guestNote": "訪客可以查看這裡的所有內容，包括所有對話和代理程式輸出的所有資訊，但無法變更任何內容。",
@@ -121,6 +126,7 @@
   },
   "ko-KR": {
     "title": "OpenHands 로그인",
+    "intro": "워크스페이스와 대화에 액세스하세요.",
     "provider": "{provider}(으)로 로그인",
     "guest": "게스트로 둘러보기",
     "guestNote": "게스트는 모든 대화와 에이전트가 출력한 내용을 포함하여 이곳의 모든 내용을 읽을 수 있지만 변경할 수는 없습니다.",
@@ -145,6 +151,7 @@
   },
   "no": {
     "title": "Logg inn på OpenHands",
+    "intro": "Fortsett til arbeidsområdet og samtalene dine.",
     "provider": "Logg inn med {provider}",
     "guest": "Se deg rundt som gjest",
     "guestNote": "Gjester kan lese alt her, også alle samtaler og alt en agent har skrevet ut, men kan ikke endre noe.",
@@ -169,6 +176,7 @@
   },
   "it": {
     "title": "Accedi a OpenHands",
+    "intro": "Accedi alla tua area di lavoro e alle tue conversazioni.",
     "provider": "Accedi con {provider}",
     "guest": "Esplora come ospite",
     "guestNote": "Gli ospiti possono leggere tutto, comprese tutte le conversazioni e tutto ciò che un agente ha mostrato, ma non possono modificare nulla.",
@@ -193,6 +201,7 @@
   },
   "pt": {
     "title": "Entrar no OpenHands",
+    "intro": "Continue para o seu espaço de trabalho e as suas conversas.",
     "provider": "Entrar com {provider}",
     "guest": "Explorar como visitante",
     "guestNote": "Visitantes podem ler tudo aqui, incluindo todas as conversas e tudo o que um agente exibiu, mas não podem alterar nada.",
@@ -217,6 +226,7 @@
   },
   "es": {
     "title": "Iniciar sesión en OpenHands",
+    "intro": "Accede a tu espacio de trabajo y a tus conversaciones.",
     "provider": "Iniciar sesión con {provider}",
     "guest": "Explorar como visitante",
     "guestNote": "Los visitantes pueden leer todo el contenido, incluidas todas las conversaciones y todo lo que haya mostrado un agente, pero no pueden modificar nada.",
@@ -241,6 +251,7 @@
   },
   "fr": {
     "title": "Se connecter à OpenHands",
+    "intro": "Accédez à votre espace de travail et à vos conversations.",
     "provider": "Se connecter avec {provider}",
     "guest": "Explorer en tant que visiteur",
     "guestNote": "Les visiteurs peuvent tout lire ici, y compris toutes les conversations et tout ce qu’un agent a affiché, mais ne peuvent rien modifier.",
@@ -265,6 +276,7 @@
   },
   "tr": {
     "title": "OpenHands’te oturum aç",
+    "intro": "Çalışma alanınıza ve konuşmalarınıza devam edin.",
     "provider": "{provider} ile oturum aç",
     "guest": "Misafir olarak göz at",
     "guestNote": "Misafirler tüm konuşmalar ve ajanların gösterdiği çıktılar dahil buradaki her şeyi okuyabilir, ancak hiçbir şeyi değiştiremez.",
@@ -289,6 +301,7 @@
   },
   "de": {
     "title": "Bei OpenHands anmelden",
+    "intro": "Weiter zu deinem Arbeitsbereich und deinen Unterhaltungen.",
     "provider": "Mit {provider} anmelden",
     "guest": "Als Gast umsehen",
     "guestNote": "Gäste können hier alles lesen, auch sämtliche Unterhaltungen und Ausgaben der Agenten. Sie können nichts ändern.",
@@ -313,6 +326,7 @@
   },
   "uk": {
     "title": "Увійти до OpenHands",
+    "intro": "Перейдіть до свого робочого простору та розмов.",
     "provider": "Увійти через {provider}",
     "guest": "Переглянути як гість",
     "guestNote": "Гості можуть читати тут усе, зокрема всі розмови та все, що вивів агент, але не можуть нічого змінювати.",
@@ -337,6 +351,7 @@
   },
   "ca": {
     "title": "Inicia la sessió a OpenHands",
+    "intro": "Accedeix al teu espai de treball i a les teves converses.",
     "provider": "Inicia la sessió amb {provider}",
     "guest": "Explora com a visitant",
     "guestNote": "Els visitants poden llegir tot el contingut, incloses totes les converses i tot el que hagi mostrat un agent, però no poden modificar res.",
@@ -361,6 +376,7 @@
   },
   "id": {
     "title": "Masuk ke OpenHands",
+    "intro": "Lanjutkan ke ruang kerja dan percakapan Anda.",
     "provider": "Masuk dengan {provider}",
     "guest": "Jelajahi sebagai tamu",
     "guestNote": "Tamu dapat membaca semua yang ada di sini, termasuk semua percakapan dan semua keluaran agen, tetapi tidak dapat mengubah apa pun.",

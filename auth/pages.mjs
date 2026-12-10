@@ -5,6 +5,7 @@
  * can carry a strict Content-Security-Policy with no inline script.
  */
 
+import { readFileSync } from "node:fs";
 import translations from "./page-translations.json" with { type: "json" };
 
 // These pages are also served by the standalone host, before Canvas loads.
@@ -58,6 +59,25 @@ const STYLE = `
   .note { font-size: .8rem; }
   [hidden] { display: none !important; }`;
 
+const OPENHANDS_MARK = readFileSync(
+  new URL("./openhands-mark.svg", import.meta.url),
+  "utf8",
+).trim();
+
+const SIGN_IN_STYLE = `
+  html { color-scheme: light dark; }
+  .brand { display: block; width: 3.75rem; height: auto; margin: 0 auto 1.15rem; }
+  .brand [fill="white"] { fill: currentColor; }
+  .card > h1 { font-size: 1.4rem; margin: 0; }
+  .intro { margin: .55rem 0 1.4rem; }
+  @media (prefers-color-scheme: light) {
+    body { background: #f7f8fa; color: #171b24; }
+    p { color: #525a67; }
+    button, a.button { background: #fff; border-color: #b5bdcb; color: #171b24; }
+    button:hover, a.button:hover { background: #edf0f5; }
+    .error { color: #a12828; }
+  }`;
+
 export const escapeHtml = (text) =>
   String(text).replace(
     /[&<>"']/g,
@@ -100,10 +120,12 @@ export function renderSignInPage({
 <head><meta charset="utf-8"><title>${copy.title}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<style>${STYLE}</style>
+<style>${STYLE}${SIGN_IN_STYLE}</style>
 </head>
 <body><main class="card">
+${OPENHANDS_MARK}
 <h1>${copy.title}</h1>
+<p class="intro">${escapeHtml(copy.intro)}</p>
 <p id="invite" data-read="${escapeHtml(copy.inviteRead)}" data-write="${escapeHtml(copy.inviteWrite)}" hidden></p>
 <p id="error" data-fallback="${escapeHtml(copy.failed)}" class="error"${message ? "" : " hidden"}>${message ? escapeHtml(message) : ""}</p>
 ${buttons}
