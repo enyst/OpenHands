@@ -463,7 +463,11 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
     (conversationModel
       ? (profiles.find(
           (p) => p.model === conversationModel && !isJudgeLlmProfile(p),
-        )?.name ?? null)
+        )?.name ??
+        // If the judge is the only match, the model is all we know.
+        (profiles.some((p) => p.model === conversationModel)
+          ? conversationModel
+          : null))
       : (homePick ?? agentLlmProfile ?? data?.active_profile ?? null));
   const currentProfileModel =
     profiles.find((p) => p.name === currentProfileName)?.model ??

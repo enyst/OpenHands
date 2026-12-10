@@ -648,6 +648,30 @@ describe("useChatInputLlmProfileState", () => {
       expect(result.current.currentProfileName).toBe("luna");
     });
 
+    it("shows the running model when only the unselected judge route matches", async () => {
+      projects.enabled = true;
+      const routes = [PROFILES[0], JUDGE];
+      listConversationLlmProfilesMock.mockResolvedValue({
+        profiles: routes,
+        active_profile: null,
+      });
+      getModelRouterMock.mockResolvedValue({
+        enabled: true,
+        routes,
+        selection: { mode: "auto" },
+        last_route_name: null,
+      });
+
+      const { result } = renderState();
+      await waitFor(() =>
+        expect(result.current.profiles.map((profile) => profile.name)).toEqual([
+          "Fast",
+          JUDGE.name,
+        ]),
+      );
+      expect(result.current.currentProfileName).toBe(JUDGE.model);
+    });
+
     it("still offers the judge's profile, a normal LLM profile, on the home menu", () => {
       projects.enabled = true;
       useOptionalConversationIdMock.mockReturnValue({ conversationId: null });
