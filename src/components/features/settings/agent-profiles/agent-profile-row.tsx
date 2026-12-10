@@ -6,6 +6,7 @@ import {
   type AgentProfileSummary,
 } from "#/api/agent-profiles-service/agent-profiles-service.api";
 import { useActiveBackend } from "#/contexts/active-backend-context";
+import { useIsProjectAgentProfile } from "#/hooks/use-project-profiles";
 import { I18nKey } from "#/i18n/declaration";
 import { EllipsisButton } from "#/components/features/conversation-panel/ellipsis-button";
 import { BrandBadge } from "#/components/shared/badge";
@@ -42,6 +43,9 @@ export function AgentProfileRow({
   const isProtected =
     backend.kind === "local" &&
     profile.name === WELL_KNOWN_DEFAULT_AGENT_PROFILE_NAME;
+  // Projects runs its coordinator and workers with these; as the active
+  // profile they would start normal conversations without their role.
+  const isForProjects = useIsProjectAgentProfile()(profile);
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -71,6 +75,14 @@ export function AgentProfileRow({
             {secondary}
           </span>
         ) : null}
+        {isForProjects && (
+          <span
+            className="shrink-0 whitespace-nowrap rounded-full border border-border-subtle px-2 py-0.5 text-xs text-muted"
+            data-testid="agent-profile-projects-badge"
+          >
+            {t(I18nKey.SETTINGS$AGENT_PROFILE_PROJECTS_BADGE)}
+          </span>
+        )}
         {isActive && (
           <BrandBadge
             className="shrink-0 whitespace-nowrap px-2.5 py-1 text-xs"
@@ -98,6 +110,11 @@ export function AgentProfileRow({
               deleteDisabledReason={
                 isProtected
                   ? t(I18nKey.SETTINGS$AGENT_PROFILE_DEFAULT_LOCKED)
+                  : undefined
+              }
+              setActiveDisabledReason={
+                isForProjects && !isActive
+                  ? t(I18nKey.SETTINGS$AGENT_PROFILE_PROJECTS_NOT_ACTIVE)
                   : undefined
               }
               isActive={isActive}
