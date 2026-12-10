@@ -23,12 +23,16 @@ conversations.
 - Pages. Static files, `index.html` injection and the SPA fallback stay in the
   upstream `scripts/static-server.mjs` (or the dev server), unchanged. The
   front forwards to it with `--default`.
-- Conversations, events, files, roles of routes, and the write log of
-  agent-server writes. Those are the agent-server's, which stays a thin REST
-  interface over the SDK.
-- Any upstream file in `scripts/`. Import their helpers (`proxy-utils.mjs`,
-  `bind-host.mjs`); do not add front or auth hooks to them, so they merge
-  cleanly from upstream.
+- Conversations, events, files and the roles of routes. Those are the
+  agent-server's, which stays a thin REST interface over the SDK.
+- Upstream files in `scripts/`. Import their helpers (`proxy-utils.mjs`,
+  `bind-host.mjs`) rather than adding hooks to them, so they merge cleanly
+  from upstream. The dev launchers keep one switch (`front/launch.mjs`) and
+  the secret hand-off; `bind-host.mjs` keeps its rule that no page carries
+  the key when members are on.
+- The write log of agent-server writes. The agent-server keeps it, with the
+  member's name from the token; the front's `audit.jsonl` holds sign-ins,
+  member and invite changes, automation writes and refusals.
 
 ## Layout
 

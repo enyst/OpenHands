@@ -254,17 +254,8 @@ export function createGates({
         send(res, 204, null);
         return true;
       }
-      // Writes are logged with the member who made them; the agent-server
-      // itself only sees a token.
-      if (outcome.changes) {
-        res.on("finish", () => {
-          writeLog.record(outcome.principal, "agent_server.write", {
-            method: outcome.method,
-            route,
-            status: res.statusCode,
-          });
-        });
-      }
+      // The agent-server logs its own writes, with the member's name from
+      // the token; the front logs only what it refuses.
       return false;
     }
     writeLog.record(outcome.principal, "agent_server.refused", {

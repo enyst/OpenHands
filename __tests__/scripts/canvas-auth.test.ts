@@ -611,11 +611,8 @@ describe("agent-server requests", () => {
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l));
-    expect(
-      log
-        .filter((e) => e.action === "agent_server.write")
-        .map((e) => [e.actor.name, e.method, e.route, e.status]),
-    ).toEqual([["Engel", "POST", "/api/conversations", 200]]);
+    // The agent-server logs its own writes; the front does not repeat them.
+    expect(log.map((e) => e.action)).not.toContain("agent_server.write");
   });
 
   it("refuses a member's write, socket or named-origin read from another origin", async () => {
