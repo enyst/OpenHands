@@ -31,6 +31,7 @@ import { parseProjectMessageHeader } from "#/utils/project-message-header";
 import { ProjectMessageHeaderLine } from "../../../features/chat/project-message-header-line";
 import { useProjectsEnabled } from "#/hooks/query/use-projects";
 import { useUserConversation } from "#/hooks/query/use-user-conversation";
+import { useExperimentalFeatures } from "#/hooks/query/use-experimental-features";
 import { useIsMutating } from "@tanstack/react-query";
 
 interface UserAssistantEventMessageProps {
@@ -92,8 +93,15 @@ function UserAssistantEventMessageComponent({
   const projectsEnabled = useProjectsEnabled();
   // The conversation's own query, not useActiveConversation: that hook also
   // writes the shared current-conversation singleton the Branch title reads.
-  const { data: conversation } = useUserConversation(conversationId ?? null);
-  const inProject = projectsEnabled && !!conversation?.tags?.project;
+  const { data: conversation, isPending: conversationPending } =
+    useUserConversation(conversationId ?? null);
+  const { isPending: featuresPending } = useExperimentalFeatures();
+  // Until both answers are in, a project conversation could be offered
+  // Branch for a moment: count a tagged conversation as in its project while
+  // the switches load, and offer Branch only once the tags are known.
+  const inProject =
+    conversationPending ||
+    (!!conversation?.tags?.project && (projectsEnabled || featuresPending));
   const projectHeader =
     projectsEnabled && event.source === "user"
       ? parseProjectMessageHeader(
