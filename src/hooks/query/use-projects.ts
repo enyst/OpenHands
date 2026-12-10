@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { HttpError } from "@openhands/typescript-client";
 
 import ProjectsService, {
+  isArchivedProject,
   type Project,
   type ProjectConversation,
 } from "#/api/projects-service/projects-service.api";
@@ -143,6 +144,8 @@ export function useProjectNavItems(): {
     .map((project, index) => summarize(project, boards[index]?.data))
     .sort(
       (a, b) =>
+        Number(isArchivedProject(a.project)) -
+          Number(isArchivedProject(b.project)) ||
         Number(b.needsYou > 0) - Number(a.needsYou > 0) ||
         b.lastActive - a.lastActive,
     );

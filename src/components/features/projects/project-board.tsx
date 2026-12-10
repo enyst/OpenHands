@@ -46,9 +46,12 @@ function ProjectCard({
   projectId,
   conversation,
   readyPullRequest,
+  readOnly,
 }: {
   projectId: string;
   conversation: ProjectConversation;
+  /** An archived project's cards can't be resolved, reopened or removed. */
+  readOnly?: boolean;
   /** The pull request that moved it to Needs you, if one did. */
   readyPullRequest?: ProjectPullRequest;
 }) {
@@ -156,28 +159,32 @@ function ProjectCard({
           {t(conversationStateLabel(conversation))}
         </span>
         <span>{formatTimeDelta(conversation.updated_at)}</span>
-        <span className="ml-auto flex gap-3">
-          <button
-            type="button"
-            data-testid="project-card-resolve"
-            className="text-link hover:underline disabled:opacity-50"
-            disabled={busy}
-            aria-label={`${t(isResolved ? I18nKey.PROJECTS$REOPEN : I18nKey.PROJECTS$RESOLVE)} ${title}`}
-            onClick={() => resolve.mutate()}
-          >
-            {t(isResolved ? I18nKey.PROJECTS$REOPEN : I18nKey.PROJECTS$RESOLVE)}
-          </button>
-          <button
-            type="button"
-            data-testid="project-card-remove"
-            className="text-muted hover:text-foreground hover:underline disabled:opacity-50"
-            disabled={busy}
-            aria-label={`${t(I18nKey.PROJECTS$REMOVE)} ${title}`}
-            onClick={() => setIsConfirmingRemove(true)}
-          >
-            {t(I18nKey.PROJECTS$REMOVE)}
-          </button>
-        </span>
+        {readOnly ? null : (
+          <span className="ml-auto flex gap-3">
+            <button
+              type="button"
+              data-testid="project-card-resolve"
+              className="text-link hover:underline disabled:opacity-50"
+              disabled={busy}
+              aria-label={`${t(isResolved ? I18nKey.PROJECTS$REOPEN : I18nKey.PROJECTS$RESOLVE)} ${title}`}
+              onClick={() => resolve.mutate()}
+            >
+              {t(
+                isResolved ? I18nKey.PROJECTS$REOPEN : I18nKey.PROJECTS$RESOLVE,
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="project-card-remove"
+              className="text-muted hover:text-foreground hover:underline disabled:opacity-50"
+              disabled={busy}
+              aria-label={`${t(I18nKey.PROJECTS$REMOVE)} ${title}`}
+              onClick={() => setIsConfirmingRemove(true)}
+            >
+              {t(I18nKey.PROJECTS$REMOVE)}
+            </button>
+          </span>
+        )}
       </div>
       {isConfirmingRemove ? (
         <ConfirmationModal
@@ -199,9 +206,11 @@ function ProjectCard({
 export function ProjectBoard({
   projectId,
   conversations,
+  readOnly,
 }: {
   projectId: string;
   conversations: ProjectConversation[];
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation("openhands");
   const statuses = usePullRequestStatuses(
@@ -250,6 +259,7 @@ export function ProjectBoard({
                   projectId={projectId}
                   conversation={conversation}
                   readyPullRequest={readyPullRequestOf(conversation, statuses)}
+                  readOnly={readOnly}
                 />
               ))}
             </ul>

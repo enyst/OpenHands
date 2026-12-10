@@ -31,6 +31,7 @@ const project = (
   worker_agent_profile_id: null,
   created_at: OLD,
   updated_at: OLD,
+  archived_at: null,
 });
 
 let nextId = 0;
@@ -209,7 +210,82 @@ describe("Projects in the sidebar", () => {
     await userEvent.click(screen.getByTestId("sidebar-project-delete"));
     expect(screen.queryByTestId("edit-project-modal")).toBeNull();
     await userEvent.click(screen.getByText(I18nKey.BUTTON$DELETE));
-    expect(remove).toHaveBeenCalledWith(QUIET);
+    expect(remove).toHaveBeenCalledWith(QUIET, { withConversations: true });
+  });
+
+  it("Archive asks with the conversation count, then archives", async () => {
+    vi.spyOn(ProjectsService, "listProjects").mockResolvedValue([
+      project(QUIET, "Quiet", "coord"),
+    ]);
+    vi.spyOn(ProjectsService, "listConversations").mockResolvedValue({
+      project_id: QUIET,
+      coordinator: member("idle"),
+      conversations: [member("idle"), member("working")],
+    });
+    const archive = vi
+      .spyOn(ProjectsService, "archiveProject")
+      .mockResolvedValue({ ...project(QUIET, "Quiet"), archived_at: NEW });
+    renderSidebar();
+
+    const row = await screen.findByTestId("sidebar-project");
+    fireEvent.contextMenu(row);
+    await userEvent.click(screen.getByTestId("sidebar-project-archive"));
+    expect(
+      await screen.findByText((text) =>
+        text.startsWith(I18nKey.PROJECTS$ARCHIVE_CONFIRM),
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByText(I18nKey.ACTION$CONFIRM_ARCHIVE));
+    expect(archive).toHaveBeenCalledWith(QUIET);
+  });
+
+  it("an archived project is marked and offers no Archive", async () => {
+    vi.spyOn(ProjectsService, "listProjects").mockResolvedValue([
+      { ...project(QUIET, "Quiet"), archived_at: NEW },
+    ]);
+    vi.spyOn(ProjectsService, "listConversations").mockResolvedValue({
+      project_id: QUIET,
+      coordinator: null,
+      conversations: [],
+    });
+    renderSidebar();
+
+    const row = await screen.findByTestId("sidebar-project");
+    expect(
+      within(row).getByTestId("sidebar-project-archived"),
+    ).toBeInTheDocument();
+    fireEvent.contextMenu(row);
+    expect(screen.getByTestId("sidebar-project-delete")).toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-project-archive")).toBeNull();
+    // Read-only: no rename either.
+    expect(screen.queryByTestId("sidebar-project-rename")).toBeNull();
+  });
+
+  it("with a server that can't archive, Delete says the conversations stay", async () => {
+    const { archived_at: _, ...older } = project(QUIET, "Quiet");
+    vi.spyOn(ProjectsService, "listProjects").mockResolvedValue([older]);
+    vi.spyOn(ProjectsService, "listConversations").mockResolvedValue({
+      project_id: QUIET,
+      coordinator: null,
+      conversations: [],
+    });
+    const remove = vi
+      .spyOn(ProjectsService, "deleteProject")
+      .mockResolvedValue(undefined);
+    renderSidebar();
+
+    fireEvent.contextMenu(await screen.findByTestId("sidebar-project"));
+    expect(screen.queryByTestId("sidebar-project-archive")).toBeNull();
+    await userEvent.click(screen.getByTestId("sidebar-project-delete"));
+    expect(
+      await screen.findByText((text) =>
+        text.startsWith(I18nKey.PROJECTS$DELETE_KEEPS_CONVERSATIONS_CONFIRM),
+      ),
+    ).toBeInTheDocument();
+    // What the user confirmed: an upgraded server refuses rather than delete
+    // the conversations.
+    await userEvent.click(screen.getByText(I18nKey.BUTTON$DELETE));
+    expect(remove).toHaveBeenCalledWith(QUIET, { withConversations: false });
   });
 
   it("in the collapsed rail, the Projects icon shows them in a popover", async () => {
