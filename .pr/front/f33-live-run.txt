@@ -1,0 +1,98 @@
+## F33.front-entry
+node /home/user/openhands-experimental/front/server.mjs --port 18800 --host 127.0.0.1 --ru
+ingress processes: 0
+/tmp/openhands-verify/2026-12-10T1210-b16104/private/stack.log
+12:11:23 [ingress] /redoc -> http://127.0.0.1:18801 (agent-server, member token)
+12:11:23 [ingress] /docs -> http://127.0.0.1:18801 (agent-server, member token)
+12:11:23 [ingress] /api -> http://127.0.0.1:18801 (agent-server, member token)
+12:11:23 [ingress] * (pages) -> http://localhost:18803
+12:11:24 [ingress] [front:18800] Proxy error -> http://127.0.0.1:18802/: connect ECONNREFUSED 127.0.0.1:18802
+--auth-required
+key known: 
+key in sign-in page: 0
+key in / page (signed out follow): 0
+      4 --host 127.0.0.1
+The front forwards only to this machine: /api=http://agent.example:1 must be http://127.0.0.1:<port> (or localhost, [::1]).
+exit=1
+The front is member sign-in: set OH_CANVAS_AUTH=members, or run scripts/ingress.mjs instead.
+exit=1
+## F33.agent-server-token + write-log
+{"ok":true,"as":"qa-writer","status":302}
+GET settings: 200 no-cookie: 401 wrong-key: 401
+workspace-session: 204
+PATCH: 200
+agent_server.write in audit: 0
+{"credential":"jwt","name":"QA Writer","method":"PATCH","route":"/settings/experimental/{key}","params":{"key":"projects"},"subject_is_member":true}
+{"ok":true,"as":"qa-reader","status":302}
+reader GET: 200 reader PATCH: {"detail":"This needs write access"} 403
+write_log lines before/after reader PATCH: 3/3
+## closed /api, unrouted automation (scratch front on 18970, upstream answers 200 to anything)
+guest GET /api/settings: The agent-server does not require a credential, so the front keeps it closed. 503
+key GET /api/settings: The agent-server does not require a credential, so the front keeps it closed. 503
+GET /api/automation/v1: {"error":{"code":"not_found","message":"Automation is not running here."}} 404
+The agent-server at http://127.0.0.1:18971 answered 200 to a request with no credential. Members stay out until it requires one (a session key or issuer keys).
+## F33.origin-rule
+same origin GET: 200
+evil GET: {"error":{"code":"forbidden","message":"This request must come from the OpenHands page itself."}}
+PATCH no Origin: {"error":{"code":"forbidden","message":"This request must come from the OpenHands page itself."}} 403
+socket same origin: open
+socket no origin: closed 1006
+socket evil: closed 1006
+## F33.member-sockets
+open sign-out 204 closed 1006 after 5 ms 
+## F33.automation-gate
+read token GET: 200  POST: 403
+no credential: {"error":{"code":"unauthenticated","message":"Sign in first."}}
+unknown route: {"error":{"code":"forbidden","message":"This automation route is not available."}}
+health: 200
+writer cookie GET: {"automations":[],"total":0}  POST same-origin: 422  no origin: 403
+reader cookie POST: {"error":{"code":"forbidden","message":"This needs a write member."}}
+{"at":"2026-12-10T12:12:47.205Z","actor":{"id":"76f07118-2b59-46d5-bcf6-97b05f8faad0","name":"QA Writer","role":"write"},"action":"agent_server.refused","method":"WEBSOCKET","route":"/sockets/bash-events","reason":"origin"}
+## Browser: seeded writer (F33.seeded-sign-in, F33.keyless-member)
+{
+  "ok": true,
+  "url": "http://127.0.0.1:18800/auth/sign-in?return_to=%2Fsettings%2Fmembers",
+  "title": "Sign in to OpenHands",
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  }
+}
+back on settings/members
+key screen count: {
+  "ok": true,
+  "count": 0
+}
+members-table shown
+me: {
+  "ok": true,
+  "value": "QA Writer:write"
+}
+backends: {
+  "ok": true,
+  "value": "[{\"id\":\"default-local\",\"name\":\"Local\",\"host\":\"http://127.0.0.1:18800\",\"apiKey\":\"\",\"kind\":\"local\"}]"
+}
+cookie readable: {
+  "ok": true,
+  "value": false
+}
+## Browser: reader with api:read (F33.member-refused, first half)
+sign-out: {
+  "ok": true,
+  "value": 204
+}
+reader back on settings/members
+refused screen count: {
+  "ok": true,
+  "count": 0
+}
+members-read-only-note shown
+## Refusal with api:read removed from trust (F33.member-refused, second half)
+reader GET /api/settings: 401
+guest GET /api/settings: 401
+You are signed in, but the agent server did not accept your access. Ask a write member to check its settings.
+{"ok":true}
+after trust again, reader GET: 200
+## Agent-server refuses to start without a write log (F33.write-log)
+Refusing to start: member tokens are trusted (OH_AUTH_PUBLIC_KEYS_*) but no write log is set. Set OH_WRITE_LOG_PATH to a private, writable file so every member's writes are recorded.
+exit=1
