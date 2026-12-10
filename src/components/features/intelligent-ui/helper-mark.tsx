@@ -6,7 +6,7 @@ import { formatCost } from "#/api/model-roles-service/model-roles-service.api";
  * The ✦ on anything the helper model made. Its tooltip says which model made
  * it and what a use costs, so the niceties never look free or anonymous.
  */
-const HELPER_MARK = "✦";
+export const HELPER_MARK = "✦";
 
 export function HelperMark({
   model,
