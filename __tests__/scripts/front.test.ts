@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { connect as netConnect, type AddressInfo } from "node:net";
@@ -125,29 +126,41 @@ describe("front/server.mjs configuration", () => {
         "http://10.0.0.5:3001",
       ),
     ).toThrow(/forwards only to this machine: --default=/);
-    expect(() =>
-      build(
-        "--route",
-        "/api=http://127.0.0.1:18000",
-        "--route",
-        "/api/automation=http://127.0.0.1:18000",
-        "--default",
-        "http://127.0.0.1:3001",
-      ),
-    ).toThrow(/need their own addresses/);
     expect(
       build(
         "--route",
         "/api=http://[::1]:18000",
         "--route",
-        "/api/automation=http://localhost:18001",
+        "/sockets=http://localhost:18000/",
+        "--route",
+        "/api/automation=http://localhost:18001/",
         "--default",
         "http://127.0.0.1:3001",
       ).routes,
     ).toEqual({
+      // Any spelling of the agent-server's port is the agent-server.
       "/api": "http://[::1]:18000",
+      "/sockets": "http://[::1]:18000",
       "/api/automation": "http://localhost:18001",
     });
+    expect(() =>
+      build(
+        "--route",
+        "/api=http://127.0.0.1:18000",
+        "--route",
+        "/api/automation=http://localhost:18000/",
+        "--default",
+        "http://127.0.0.1:3001",
+      ),
+    ).toThrow(/need their own ports/);
+    expect(() =>
+      build(
+        "--route",
+        "/api=http://127.0.0.1:18000",
+        "--default",
+        "http://localhost:18000",
+      ),
+    ).toThrow(/pages need their own port/);
   });
 
   it("asks the agent-server once whether it wants a credential", async () => {

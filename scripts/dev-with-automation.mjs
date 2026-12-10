@@ -1586,7 +1586,7 @@ function buildViteFrontendEnv(config) {
     // mode uses the separately running backend ingress instead.
     ...buildViteBackendEnv(config),
     VITE_FRONTEND_PORT: config.vitePort.toString(),
-    VITE_BIND_HOST: config.bindHost,
+    VITE_BIND_HOST: membersOn() ? "127.0.0.1" : config.bindHost,
   };
   if (config.viteWorkingDir) {
     viteEnv.VITE_WORKING_DIR = config.viteWorkingDir;
@@ -2123,7 +2123,8 @@ function startStaticFrontend(config, staticDir, { onUnexpectedExit } = {}) {
       staticDir,
       "--port",
       String(config.vitePort),
-      ...bindHostArgs(config.bindHost),
+      // With members on, only the front is reachable from outside.
+      ...bindHostArgs(membersOn() ? "127.0.0.1" : config.bindHost),
       ...(process.env.VITE_BASE_PATH
         ? ["--base-path", process.env.VITE_BASE_PATH]
         : []),

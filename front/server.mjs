@@ -186,6 +186,15 @@ export function createBackendGuard(agentServer, { fetchImpl = fetch } = {}) {
   };
 }
 
+function canonicalUrl(value) {
+  return new URL(value).href.replace(/\/$/, "");
+}
+
+function portOf(value) {
+  const url = new URL(value);
+  return url.port || (url.protocol === "https:" ? "443" : "80");
+}
+
 /** The front's settings; throws when it could not do its job. */
 export function buildConfig(args, env = process.env) {
   if (env.OH_CANVAS_AUTH?.trim() !== "members") {
@@ -215,17 +224,41 @@ export function buildConfig(args, env = process.env) {
       );
     }
   }
-  const automation = args.routes[AUTOMATION_PREFIX];
-  if (automation && automation === args.routes[AGENT_SERVER_ROUTE]) {
+  // One spelling per service: every route to the agent-server's port gets
+  // the agent-server's member-token handling, whatever its spelling.
+  const agentServer = canonicalUrl(args.routes[AGENT_SERVER_ROUTE]);
+  const automation = args.routes[AUTOMATION_PREFIX]
+    ? canonicalUrl(args.routes[AUTOMATION_PREFIX])
+    : null;
+  if (automation && portOf(automation) === portOf(agentServer)) {
     throw new Error(
-      `The automation service and the agent-server need their own addresses: ${AUTOMATION_PREFIX} and ${AGENT_SERVER_ROUTE} are both ${automation}.`,
+      `The automation service and the agent-server need their own ports: ${AUTOMATION_PREFIX}=${automation}, ${AGENT_SERVER_ROUTE}=${agentServer}.`,
     );
+  }
+  if (
+    [agentServer, automation].some(
+      (u) => u && portOf(u) === portOf(args.defaultBackend),
+    )
+  ) {
+    throw new Error(
+      `The pages need their own port: --default ${args.defaultBackend} is a backend's.`,
+    );
+  }
+  const routes = {};
+  for (const [prefix, url] of Object.entries(args.routes)) {
+    const port = portOf(url);
+    routes[prefix] =
+      port === portOf(agentServer)
+        ? agentServer
+        : automation && port === portOf(automation)
+          ? automation
+          : canonicalUrl(url);
   }
   return {
     port: Number.isInteger(args.port) ? args.port : 8000,
     host: resolveBindHost({ flag: args.host }),
-    routes: args.routes,
-    defaultBackend: args.defaultBackend,
+    routes,
+    defaultBackend: canonicalUrl(args.defaultBackend),
     basePath: args.basePath || "/",
     noReferrerPrefixes: args.noReferrerPrefixes ?? [],
     runtimeServicesInfo: args.runtimeServicesInfo || null,

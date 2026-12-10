@@ -491,7 +491,8 @@ function startStaticServer(config) {
       join(config.canvasPath, "build"),
       "--port",
       String(config.vitePort),
-      ...bindHostArgs(config.bindHost),
+      // With members on, only the front is reachable from outside.
+      ...bindHostArgs(membersOn() ? "127.0.0.1" : config.bindHost),
       ...(process.env.VITE_BASE_PATH
         ? ["--base-path", process.env.VITE_BASE_PATH]
         : []),
