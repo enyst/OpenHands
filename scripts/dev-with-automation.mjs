@@ -100,6 +100,7 @@ import {
   resolveBindHost,
 } from "./bind-host.mjs";
 import { takeAuthSecrets, withoutAuthSecrets } from "../auth/secrets.mjs";
+import { entryScript, frontEnv, membersOn } from "../front/launch.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -741,7 +742,7 @@ function spawnService(name, command, args, options = {}) {
     getProcessTreeSpawnOptions({
       stdio: ["ignore", "pipe", "pipe"],
       // No auth secret is inherited; only what a service is given explicitly
-      // (the ingress: the signing-key override) reaches it.
+      // (the front: the signing-key override) reaches it.
       env: { ...withoutAuthSecrets(process.env), ...options.env },
       cwd: options.cwd,
     }),
@@ -1503,24 +1504,11 @@ export function buildMarsWebEnv(role, config) {
     : { MARS_WEB: "0" };
 }
 
-/**
- * Member sign-in (auth/index.mjs) runs in the server people reach: the
- * ingress here. The static server behind it is told to stay out, so one
- * process owns sign-in attempts and the signing key.
- */
-export function buildCanvasAuthEnv(role, config) {
-  if (role === "static") return { OH_CANVAS_AUTH: "" };
-  return {
-    ...(config.sessionApiKey ? { SESSION_API_KEY: config.sessionApiKey } : {}),
-    ...(config.stateDir ? { OH_CANVAS_AUTH_STATE_DIR: config.stateDir } : {}),
-    ...(config.secretKey ? { OH_SECRET_KEY: config.secretKey } : {}),
-  };
-}
-
 function startIngress(config, { onUnexpectedExit } = {}) {
   logService("ingress", `Starting on port ${config.ingressPort}...`, c.yellow);
 
-  const ingressScript = join(projectRoot, "scripts", "ingress.mjs");
+  // With member sign-in on, the front (front/server.mjs) takes this place.
+  const ingressScript = entryScript(projectRoot);
   const frontendBackend = getFrontendBackend(config);
   const runtimeServicesInfo = config.launchAgentServer
     ? JSON.stringify(buildAutomationRuntimeServicesInfo(config))
@@ -1544,11 +1532,9 @@ function startIngress(config, { onUnexpectedExit } = {}) {
     {
       cwd: projectRoot,
       color: c.yellow,
-      env: {
-        ...buildMarsWebEnv("ingress", config),
-        ...buildCanvasAuthEnv("ingress", config),
-        ...canvasAuthSecrets,
-      },
+      env: membersOn()
+        ? frontEnv(config, canvasAuthSecrets)
+        : buildMarsWebEnv("ingress", config),
       onUnexpectedExit,
     },
   );
@@ -1836,7 +1822,7 @@ function printBanner(config) {
   fileLog("info", summary.join("\n"));
 }
 
-/** What only the ingress (member sign-in) is given back; set in main(). */
+/** What only the front (member sign-in) is given back; set in main(). */
 let canvasAuthSecrets = {};
 
 async function main(options = {}) {
@@ -2163,7 +2149,6 @@ function startStaticFrontend(config, staticDir, { onUnexpectedExit } = {}) {
       // Clear an inherited key in public or frontend-only mode.
       env: {
         ...buildMarsWebEnv("static", config),
-        ...buildCanvasAuthEnv("static", config),
         SESSION_API_KEY: keyPolicy.sessionApiKey || "",
       },
       onUnexpectedExit,

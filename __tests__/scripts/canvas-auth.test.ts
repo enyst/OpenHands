@@ -22,10 +22,7 @@ import {
   resolveAuthConfig,
   safeReturnPath,
 } from "../../auth/index.mjs";
-import {
-  takeAuthSecrets,
-  withoutAuthSecrets,
-} from "../../auth/secrets.mjs";
+import { takeAuthSecrets, withoutAuthSecrets } from "../../auth/secrets.mjs";
 import { openMemberStore } from "../../auth/store.mjs";
 import {
   createEncryptedFileStore,
@@ -1143,7 +1140,7 @@ describe("provider secrets", () => {
     );
   });
 
-  it("keeps the secrets out of every process a launcher starts except the ingress", () => {
+  it("keeps the secrets out of every process a launcher starts except the front", () => {
     const env = {
       PATH: "/usr/bin",
       OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
@@ -1237,23 +1234,23 @@ describe("provider secrets", () => {
     expect(failure).not.toContain("leaked-bytes-456");
   });
 
-  it("gives a launcher's sign-in secrets back to the ingress alone", () => {
+  it("gives a launcher's sign-in secrets back to the front alone", () => {
     const launcherEnv: Record<string, string | undefined> = {
       PATH: "/usr/bin",
       OH_CANVAS_GITHUB_CLIENT_SECRET: "retired",
       OH_CANVAS_AUTH_SIGNING_KEY: "{}",
     };
 
-    const forIngress = takeAuthSecrets(launcherEnv);
+    const forFront = takeAuthSecrets(launcherEnv);
 
     expect(launcherEnv).toEqual({ PATH: "/usr/bin" });
-    expect(forIngress).toEqual({ OH_CANVAS_AUTH_SIGNING_KEY: "{}" });
+    expect(forFront).toEqual({ OH_CANVAS_AUTH_SIGNING_KEY: "{}" });
   });
 
-  // A real ingress process, so the order is what is tested: secrets leave the
+  // A real front process, so the order is what is tested: secrets leave the
   // environment before the first keyring tool runs.
   it.runIf(process.platform === "linux")(
-    "lets no keyring tool the ingress runs inherit a sign-in secret, and still honours the signing-key override",
+    "lets no keyring tool the front runs inherit a sign-in secret, and still honours the signing-key override",
     async () => {
       const testKeyring = createTestKeyring();
       testKeyring.keyring.write(
@@ -1265,12 +1262,14 @@ describe("provider secrets", () => {
       });
       const jwk = privateKey.export({ format: "jwk" });
       const port = 20000 + Math.floor(Math.random() * 20000);
-      const ingress = spawn(
+      const front = spawn(
         process.execPath,
         [
-          join(process.cwd(), "scripts/ingress.mjs"),
+          join(process.cwd(), "front/server.mjs"),
           "--port",
           String(port),
+          "--route",
+          "/api=http://127.0.0.1:9",
           "--default",
           "http://127.0.0.1:9",
         ],
@@ -1280,9 +1279,6 @@ describe("provider secrets", () => {
             ...process.env,
             ...testKeyring.env,
             OH_CANVAS_AUTH: "members",
-            // The bridge probes the keyring too; it must come after the scrub.
-            MARS_WEB: "1",
-            MARS_WEB_KEY: "bridge-key",
             OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(join(tmpdir(), "ia-")),
             OH_CANVAS_SEED_MEMBERS: `github:${ENGEL.id}:write`,
             OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
@@ -1309,7 +1305,7 @@ describe("provider secrets", () => {
         expect(jwks.keys[0].x).toBe(jwk.x);
         expect(testKeyring.inherited()).toEqual([]);
       } finally {
-        ingress.kill();
+        front.kill();
       }
     },
   );

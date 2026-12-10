@@ -9,8 +9,8 @@
  * member may read everything, a write member may change everything,
  * including the member list.
  *
- * Off unless `OH_CANVAS_AUTH=members`. It is mounted the way the DigitalOcean
- * bridge is (scripts/mars-web-bridge.mjs) and keeps a narrow surface:
+ * Off unless `OH_CANVAS_AUTH=members`. The front (front/server.mjs) mounts it
+ * and calls this narrow surface; the gates live in gate.mjs:
  *
  *   handleHttp(req, res)       — serves everything under /auth
  *   guardPage(req, res)        — sends a page navigation with no session to sign-in
