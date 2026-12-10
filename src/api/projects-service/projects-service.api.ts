@@ -7,12 +7,14 @@
  * the project's id in plain hex. The whole API answers 404 while the
  * `projects` experimental feature is off, and on servers without Projects.
  */
+import { HttpClient } from "@openhands/typescript-client";
 import {
   ProjectsClient,
+  ServerClient,
   projectIdKey,
   type CreateProjectRequest,
   type NewProjectCoordinator,
-  type Project,
+  type Project as ClientProject,
   type ProjectArtifact,
   type ProjectAttention,
   type ProjectConversation,
@@ -23,12 +25,38 @@ import {
   type UpdateProjectRequest,
 } from "@openhands/typescript-client/clients";
 
-import { getAgentServerClientOptions } from "../agent-server-client-options";
+import {
+  getAgentServerClientOptions,
+  getAgentServerHttpClientOptions,
+} from "../agent-server-client-options";
 import { artifactMediaType } from "#/utils/project-artifact-kind";
 
 export { projectIdKey };
+
+/**
+ * A project as the server sends it. `archived_at` is set once the project is
+ * archived: it takes no new work, and its conversations are read-only.
+ * TODO: take these fields from the client's `Project` after an SDK release
+ * with `archiveProject`.
+ */
+export type Project = ClientProject & {
+  archived_at?: string | null;
+  own_working_dir?: string | null;
+};
+
+export const isArchivedProject = (project: Pick<Project, "archived_at">) =>
+  !!project.archived_at;
+/**
+ * Whether the server can archive this project and deletes its conversations
+ * with it: such a server always sends `archived_at`, null while the project
+ * is open. An older server sends no such field, and its Delete keeps the
+ * conversations.
+ */
+const PROJECTS_ARCHIVE_CAPABILITY = "projects_archive_v1";
+
+export const supportsProjectEndings = (project: Project) =>
+  "archived_at" in project;
 export type {
-  Project,
   ProjectArtifact,
   ProjectAttention,
   ProjectConversation,
@@ -46,10 +74,16 @@ export type {
 export type CreateProjectInput = Omit<CreateProjectRequest, "coordinator"> & {
   coordinator?: Omit<
     NewProjectCoordinator,
-    "confirmation_policy" | "security_analyzer"
+    "confirmation_policy" | "security_analyzer" | "working_dir"
   > & {
     confirmation_policy?: Record<string, unknown>;
     security_analyzer?: Record<string, unknown>;
+    /**
+     * A folder the user picked. Unset, the server makes one for the project,
+     * which archiving the project removes.
+     * TODO: from the client's type after an SDK release with it.
+     */
+    working_dir?: string;
   };
 };
 
@@ -75,8 +109,47 @@ class ProjectsService {
     return client().updateProject(projectId, input);
   }
 
-  static async deleteProject(projectId: string): Promise<void> {
-    await client().deleteProject(projectId);
+  /**
+   * Whether the server makes a project's folder when none is picked, and
+   * can archive projects (`projects_archive_v1`). An older server needs the
+   * coordinator's `working_dir` and has no archive.
+   */
+  static async makesProjectFolders(): Promise<boolean> {
+    const info = await new ServerClient(
+      getAgentServerClientOptions(),
+    ).getServerInfo();
+    return info.capabilities?.includes(PROJECTS_ARCHIVE_CAPABILITY) === true;
+  }
+
+  /**
+   * Delete a project with its files and memory.
+   * `withConversations` sends the consent the server needs to delete the
+   * conversations too: only when the user was told they go. Without it the
+   * server refuses (422) and nothing is deleted.
+   * TODO: use `ProjectsClient.deleteProject` after an SDK release that sends it.
+   */
+  static async deleteProject(
+    projectId: string,
+    { withConversations }: { withConversations: boolean },
+  ): Promise<void> {
+    const http = new HttpClient(getAgentServerHttpClientOptions());
+    await http.delete(
+      `/api/projects/${encodeURIComponent(projectIdKey(projectId))}`,
+      withConversations ? { params: { with_conversations: true } } : undefined,
+    );
+  }
+
+  /**
+   * Archive a project: its conversations become read-only and their
+   * workspaces go; its files and memory stay to read.
+   * TODO: use `ProjectsClient.archiveProject` after an SDK release with it.
+   */
+  static async archiveProject(projectId: string): Promise<Project> {
+    const http = new HttpClient(getAgentServerHttpClientOptions());
+    const response = await http.post<Project>(
+      `/api/projects/${encodeURIComponent(projectIdKey(projectId))}/archive`,
+    );
+    return response.data;
   }
 
   static async listConversations(

@@ -7,6 +7,7 @@ import { BrandButton } from "#/components/features/settings/brand-button";
 import { NavigationLink } from "#/components/shared/navigation-link";
 import { ConfirmationModal } from "#/components/shared/modals/confirmation-modal";
 import ProjectsService, {
+  isArchivedProject,
   projectIdKey,
   type ProjectArtifact,
 } from "#/api/projects-service/projects-service.api";
@@ -16,6 +17,7 @@ import {
   useProjectArtifactBlob,
   useProjectArtifacts,
   useProjectArtifactText,
+  useProject,
 } from "#/hooks/query/use-projects";
 import { projectArtifactKind } from "#/utils/project-artifact-kind";
 import { downloadBlob } from "#/utils/utils";
@@ -201,6 +203,9 @@ export function ProjectFiles({
   const queryClient = useQueryClient();
   const { backend } = useActiveBackend();
   const { data: artifacts, isError } = useProjectArtifacts(projectId);
+  // An archived project's files stay to read: no uploads, no deletes.
+  const { data: project } = useProject(projectId);
+  const readOnly = !!project && isArchivedProject(project);
   const [open, setOpen] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
@@ -261,17 +266,19 @@ export function ProjectFiles({
         >
           {t(I18nKey.PROJECTS$FILES)} · {sorted.length}
         </h2>
-        <BrandButton
-          testId="project-file-upload"
-          type="button"
-          variant="secondary"
-          isDisabled={upload.isPending}
-          aria-busy={upload.isPending}
-          startContent={<Upload width={14} height={14} />}
-          onClick={() => inputRef.current?.click()}
-        >
-          {t(I18nKey.PROJECTS$UPLOAD)}
-        </BrandButton>
+        {readOnly ? null : (
+          <BrandButton
+            testId="project-file-upload"
+            type="button"
+            variant="secondary"
+            isDisabled={upload.isPending}
+            aria-busy={upload.isPending}
+            startContent={<Upload width={14} height={14} />}
+            onClick={() => inputRef.current?.click()}
+          >
+            {t(I18nKey.PROJECTS$UPLOAD)}
+          </BrandButton>
+        )}
         <input
           ref={inputRef}
           type="file"
@@ -337,20 +344,22 @@ export function ProjectFiles({
               >
                 <Download width={16} height={16} aria-hidden />
               </button>
-              <button
-                type="button"
-                data-testid="project-file-delete"
-                className={ICON_BUTTON}
-                aria-label={t(I18nKey.PROJECTS$FILE_DELETE, {
-                  name: artifact.name,
-                })}
-                title={t(I18nKey.PROJECTS$FILE_DELETE, {
-                  name: artifact.name,
-                })}
-                onClick={() => setConfirmingDelete(artifact.name)}
-              >
-                <Trash2 width={16} height={16} aria-hidden />
-              </button>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  data-testid="project-file-delete"
+                  className={ICON_BUTTON}
+                  aria-label={t(I18nKey.PROJECTS$FILE_DELETE, {
+                    name: artifact.name,
+                  })}
+                  title={t(I18nKey.PROJECTS$FILE_DELETE, {
+                    name: artifact.name,
+                  })}
+                  onClick={() => setConfirmingDelete(artifact.name)}
+                >
+                  <Trash2 width={16} height={16} aria-hidden />
+                </button>
+              )}
             </li>
           ))}
         </ul>

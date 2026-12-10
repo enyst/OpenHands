@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, Upload } from "lucide-react";
 import { I18nKey } from "#/i18n/declaration";
 import ProjectsService, {
+  isArchivedProject,
   projectIdKey,
   type ProjectArtifact,
 } from "#/api/projects-service/projects-service.api";
@@ -11,6 +12,7 @@ import { useActiveBackend } from "#/contexts/active-backend-context";
 import {
   projectsQueryRoot,
   useProjectArtifacts,
+  useProject,
   useProjectConversations,
 } from "#/hooks/query/use-projects";
 import { useAttachProjectFile } from "#/hooks/mutation/use-attach-project-file";
@@ -93,6 +95,9 @@ export function ProjectPanelFiles({ projectId }: { projectId: string }) {
   const { backend } = useActiveBackend();
   const { data: artifacts, isError } = useProjectArtifacts(projectId);
   const { data: board } = useProjectConversations(projectId);
+  // An archived project's files stay to read: no uploads.
+  const { data: project } = useProject(projectId);
+  const readOnly = !!project && isArchivedProject(project);
   const [open, setOpen] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const attach = useAttachProjectFile(projectId);
@@ -155,17 +160,19 @@ export function ProjectPanelFiles({ projectId }: { projectId: string }) {
 
   return (
     <div data-testid="project-panel-files" className="flex flex-col gap-3">
-      <button
-        type="button"
-        data-testid="project-panel-file-upload"
-        className="flex items-center gap-1.5 rounded-lg border border-dashed border-control px-3 py-1.5 text-sm text-muted hover:text-foreground disabled:opacity-50"
-        disabled={upload.isPending}
-        aria-busy={upload.isPending}
-        onClick={() => inputRef.current?.click()}
-      >
-        <Upload width={14} height={14} aria-hidden />
-        {t(I18nKey.PROJECTS$UPLOAD)}
-      </button>
+      {readOnly ? null : (
+        <button
+          type="button"
+          data-testid="project-panel-file-upload"
+          className="flex items-center gap-1.5 rounded-lg border border-dashed border-control px-3 py-1.5 text-sm text-muted hover:text-foreground disabled:opacity-50"
+          disabled={upload.isPending}
+          aria-busy={upload.isPending}
+          onClick={() => inputRef.current?.click()}
+        >
+          <Upload width={14} height={14} aria-hidden />
+          {t(I18nKey.PROJECTS$UPLOAD)}
+        </button>
+      )}
       <input
         ref={inputRef}
         type="file"

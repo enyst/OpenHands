@@ -76,6 +76,7 @@ describe("ProjectPage", () => {
       description: "Get Insider ready for people to try",
       coordinator_conversation_id: COORDINATOR_ID,
       worker_agent_profile_id: null,
+      archived_at: null,
       created_at: "2026-11-09T09:00:00Z",
       updated_at: "2026-11-09T09:00:00Z",
     });
@@ -462,6 +463,37 @@ describe("ProjectPage", () => {
     await userEvent.click(screen.getByTestId("edit-project-delete"));
     expect(remove).not.toHaveBeenCalled();
     await userEvent.click(screen.getByTestId("confirm-button"));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith(PROJECT_ID));
+    await waitFor(() =>
+      expect(remove).toHaveBeenCalledWith(PROJECT_ID, {
+        withConversations: true,
+      }),
+    );
+  });
+  it("shows an archived project as read-only", async () => {
+    setProjectsFeature(true);
+    const getProject = vi.mocked(ProjectsService.getProject);
+    const project = await getProject(PROJECT_ID);
+    getProject.mockResolvedValue({
+      ...project,
+      archived_at: "2026-12-10T08:00:00Z",
+    });
+    renderPage();
+
+    expect(
+      await screen.findByTestId("archived-project-notice"),
+    ).toBeInTheDocument();
+    expect(await screen.findAllByTestId("project-file")).not.toHaveLength(0);
+    expect(screen.queryByTestId("project-file-upload")).toBeNull();
+    expect(screen.queryByTestId("project-file-delete")).toBeNull();
+    expect(await screen.findAllByTestId("project-card-state")).not.toHaveLength(
+      0,
+    );
+    expect(screen.queryByTestId("project-card-resolve")).toBeNull();
+    expect(screen.queryByTestId("project-card-remove")).toBeNull();
+    // Its name and goal stay as they are.
+    await userEvent.click(screen.getByTestId("project-edit"));
+    expect(screen.getByTestId("edit-project-name")).toHaveAttribute("readonly");
+    expect(screen.queryByTestId("edit-project-save")).toBeNull();
+    expect(screen.queryByTestId("edit-project-archive")).toBeNull();
   });
 });
