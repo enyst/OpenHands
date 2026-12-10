@@ -93,15 +93,8 @@ function UserAssistantEventMessageComponent({
   const projectsEnabled = useProjectsEnabled();
   // The conversation's own query, not useActiveConversation: that hook also
   // writes the shared current-conversation singleton the Branch title reads.
-  const { data: conversation, isPending: conversationPending } =
-    useUserConversation(conversationId ?? null);
-  const { isPending: featuresPending } = useExperimentalFeatures();
-  // Until both answers are in, a project conversation could be offered
-  // Branch for a moment: count a tagged conversation as in its project while
-  // the switches load, and offer Branch only once the tags are known.
-  const inProject =
-    conversationPending ||
-    (!!conversation?.tags?.project && (projectsEnabled || featuresPending));
+  const { data: conversation } = useUserConversation(conversationId ?? null);
+  const { isSuccess: featuresLoaded } = useExperimentalFeatures();
   const projectHeader =
     projectsEnabled && event.source === "user"
       ? parseProjectMessageHeader(
@@ -134,7 +127,11 @@ function UserAssistantEventMessageComponent({
   // inclusively. Local agent-server only, inside a conversation, and not in a
   // project's conversation: the fork would leave the project but keep the
   // coordinator's or worker's prompt and project tools.
-  const canBranch = !isCloud && !!conversationId && !inProject;
+  const canBranch =
+    !isCloud &&
+    !!conversationId &&
+    !!conversation &&
+    (!conversation.tags?.project || (featuresLoaded && !projectsEnabled));
   const handleBranch = () => {
     if (!conversationId || isForking || forkInFlightRef.current) return;
     forkInFlightRef.current = true;

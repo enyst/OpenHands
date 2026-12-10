@@ -20,6 +20,7 @@ import {
 import { forkConversationMutationKey } from "#/hooks/mutation/use-fork-conversation";
 import { getActiveBackend } from "#/api/backend-registry/active-store";
 import { experimentalFeaturesService } from "#/api/experimental-features-service/experimental-features-service.api";
+import { experimentalFeaturesQueryKey } from "#/hooks/query/use-experimental-features";
 
 // Capture the filters the row passes to `useIsMutating` (while still running the
 // real hook), so a test can assert the row never subscribes to a shared key.
@@ -569,6 +570,37 @@ describe("UserAssistantEventMessage — branch action", () => {
       expect(
         await screen.findByRole("button", { name: BRANCH_LABEL }),
       ).toBeInTheDocument();
+    });
+
+    it("keeps Branch hidden when the Projects setting cannot be loaded", async () => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      vi.mocked(
+        experimentalFeaturesService.listExperimentalFeatures,
+      ).mockRejectedValueOnce(new Error("Settings unavailable"));
+      renderWithProviders(
+        <QueryClientProvider client={client}>
+          <UserAssistantEventMessage
+            event={makeEvent("agent", "evt-agent")}
+            isLastMessage={false}
+            isFromPlanningAgent={false}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.mouseEnter(screen.getByTestId("agent-message"));
+
+      const queryKey = experimentalFeaturesQueryKey(getActiveBackend().backend);
+      await waitFor(() =>
+        expect(client.getQueryState(queryKey)?.status).toBe("error"),
+      );
+      expect(screen.queryByRole("button", { name: BRANCH_LABEL })).toBeNull();
+
+      // Retrying confirms Projects is off, so the same row regains Branch.
+      await act(() => client.invalidateQueries({ queryKey }));
+      expect(
+        await screen.findByRole("button", { name: BRANCH_LABEL }),
+      ).toBeVisible();
     });
 
     it("keeps Branch while Projects is off", async () => {
