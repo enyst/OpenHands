@@ -6,8 +6,17 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { server as mswServer } from "#/mocks/node";
 
-import { buildConfig, parseArgs, startFront } from "../../front/server.mjs";
-import { entryScript, frontEnv } from "../../front/launch.mjs";
+import {
+  buildConfig,
+  createBackendGuard,
+  parseArgs,
+  startFront,
+} from "../../front/server.mjs";
+import {
+  agentServerMemberEnv,
+  entryScript,
+  frontEnv,
+} from "../../front/launch.mjs";
 
 // Real sockets to real local servers: no request mocking here.
 beforeAll(() => mswServer.close());
@@ -49,6 +58,16 @@ function recordingUpstream(name: string, seen: Seen[]): Server {
         : {}),
     });
   const server = createServer((req, res) => {
+    // The front's check that the agent-server wants a credential.
+    if (
+      req.url === "/api/conversations/count" &&
+      !req.headers.authorization &&
+      !req.headers["x-session-api-key"]
+    ) {
+      res.writeHead(401);
+      res.end();
+      return;
+    }
     record(req);
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end(name);
@@ -87,6 +106,75 @@ describe("front/server.mjs configuration", () => {
     });
   });
 
+  it("forwards only to this machine, and keeps automation apart from the agent-server", () => {
+    const members = { OH_CANVAS_AUTH: "members" };
+    const build = (...argv: string[]) => buildConfig(parseArgs(argv), members);
+    expect(() =>
+      build(
+        "--route",
+        "/api=http://agent.example:18000",
+        "--default",
+        "http://127.0.0.1:3001",
+      ),
+    ).toThrow(/forwards only to this machine: \/api=/);
+    expect(() =>
+      build(
+        "--route",
+        "/api=http://127.0.0.1:18000",
+        "--default",
+        "http://10.0.0.5:3001",
+      ),
+    ).toThrow(/forwards only to this machine: --default=/);
+    expect(() =>
+      build(
+        "--route",
+        "/api=http://127.0.0.1:18000",
+        "--route",
+        "/api/automation=http://127.0.0.1:18000",
+        "--default",
+        "http://127.0.0.1:3001",
+      ),
+    ).toThrow(/need their own addresses/);
+    expect(
+      build(
+        "--route",
+        "/api=http://[::1]:18000",
+        "--route",
+        "/api/automation=http://localhost:18001",
+        "--default",
+        "http://127.0.0.1:3001",
+      ).routes,
+    ).toEqual({
+      "/api": "http://[::1]:18000",
+      "/api/automation": "http://localhost:18001",
+    });
+  });
+
+  it("asks the agent-server once whether it wants a credential", async () => {
+    let answer = 200;
+    let asked = 0;
+    const server = createServer((req, res) => {
+      asked += 1;
+      res.writeHead(answer);
+      res.end();
+    });
+    const serverPort = await listen(server);
+    const isGuarded = createBackendGuard(
+      `http://${loopbackHost}:${serverPort}`,
+    );
+    expect(await isGuarded()).toBe(false);
+    answer = 401;
+    expect(await isGuarded()).toBe(true);
+    expect(await isGuarded()).toBe(true);
+    expect(asked).toBe(2);
+    await close(server);
+    // Down: not guarded, and asked again next time.
+    expect(await isGuarded()).toBe(true);
+    expect(
+      await createBackendGuard(`http://${loopbackHost}:${serverPort}`)(),
+    ).toBe(false);
+  });
+
   it("is what a launcher starts in the ingress's place when members are on", () => {
     expect(entryScript("/repo", { OH_CANVAS_AUTH: "members" })).toMatch(
       /front[/\\]server\.mjs$/,
@@ -105,6 +193,20 @@ describe("front/server.mjs configuration", () => {
       OH_SECRET_KEY: "sk",
       OH_CANVAS_AUTH_SIGNING_KEY: "jwk",
     });
+    // The agent-server keeps a write log once members are on.
+    expect(
+      agentServerMemberEnv(
+        { stateDir: "/state" },
+        { OH_CANVAS_AUTH: "members" },
+      ),
+    ).toEqual({ OH_WRITE_LOG_PATH: path.join("/state", "write_log.jsonl") });
+    expect(
+      agentServerMemberEnv(
+        { stateDir: "/state" },
+        { OH_CANVAS_AUTH: "members", OH_WRITE_LOG_PATH: "/private/w.jsonl" },
+      ),
+    ).toEqual({ OH_WRITE_LOG_PATH: "/private/w.jsonl" });
+    expect(agentServerMemberEnv({ stateDir: "/state" }, {})).toEqual({});
   });
 });
 
@@ -248,6 +350,52 @@ describe("front/server.mjs with its upstreams", () => {
     expect(foreign).toBe("HTTP/1.1 403 Forbidden");
     expect(automation).toBe("HTTP/1.1 403 Forbidden");
     expect(seen).toEqual([]);
+  });
+
+  it("sends no automation request anywhere when the automation service is not routed", async () => {
+    const session = await guestSession();
+    seen.length = 0;
+    // eslint-disable-next-line local/no-direct-agent-server-fetch
+    const response = await fetch(`${origin}/api/automation/v1/automations`, {
+      headers: { Cookie: session },
+    });
+    expect(response.status).toBe(404);
+    expect(seen).toEqual([]);
+  });
+
+  it("keeps an agent-server that wants no credential closed", async () => {
+    const env: Record<string, string> = {
+      OH_CANVAS_AUTH: "members",
+      OH_CANVAS_GUEST: "1",
+      OH_CANVAS_SECRET_STORE: "memory",
+      OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(path.join(tmpdir(), "front-")),
+    };
+    const probe = createServer();
+    const openPort = await listen(probe);
+    await close(probe);
+    const open = await startFront(
+      buildConfig(
+        parseArgs([
+          "--port",
+          String(openPort),
+          "--route",
+          `/api=http://${loopbackHost}:${(agentServer.address() as AddressInfo).port}`,
+          "--default",
+          `http://${loopbackHost}:${(pages.address() as AddressInfo).port}`,
+        ]),
+        env,
+      ),
+      { env, backendGuard: () => Promise.resolve(false) },
+    );
+    seen.length = 0;
+    // eslint-disable-next-line local/no-direct-agent-server-fetch
+    const response = await fetch(
+      `http://${loopbackHost}:${openPort}/api/conversations`,
+      { headers: { "X-Session-API-Key": "agent-key" } },
+    );
+    expect(response.status).toBe(503);
+    expect(seen).toEqual([]);
+    await close(open);
   });
 
   it("passes a request that brings its own credential on as it came", async () => {

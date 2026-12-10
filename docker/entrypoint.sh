@@ -84,6 +84,19 @@ if [ -f /opt/agent-canvas/defaults.env ]; then
   . /opt/agent-canvas/defaults.env
 fi
 
+# >>> canvas-auth-secrets: extracted by the regression test below.
+# First, before any tool runs: member sign-in secrets never reach the
+# agent-server, automation or a setup utility, even when an upgraded
+# container keeps its old environment. Member sign-in runs in the front
+# (front/server.mjs), which this image does not ship, so member mode stops
+# here instead of starting with the session key in every page.
+unset OH_CANVAS_GITHUB_CLIENT_SECRET OH_CANVAS_GOOGLE_CLIENT_SECRET OH_CANVAS_AUTH_SIGNING_KEY
+if [ "${OH_CANVAS_AUTH:-}" = "members" ]; then
+  log_error "OH_CANVAS_AUTH=members is not supported in the Docker image. Run the front (node front/server.mjs) on a host instead, or unset OH_CANVAS_AUTH."
+  exit 1
+fi
+# <<< canvas-auth-secrets
+
 PORT="${PORT:-${CONFIG_PROXY_PORT:-8000}}"
 AGENT_SERVER_PORT="${AGENT_SERVER_PORT:-${CONFIG_AGENT_SERVER_PORT:-18000}}"
 AUTOMATION_PORT="${AUTOMATION_PORT:-${CONFIG_AUTOMATION_PORT:-18001}}"

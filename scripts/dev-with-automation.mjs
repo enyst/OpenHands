@@ -100,7 +100,12 @@ import {
   resolveBindHost,
 } from "./bind-host.mjs";
 import { takeAuthSecrets, withoutAuthSecrets } from "../auth/secrets.mjs";
-import { entryScript, frontEnv, membersOn } from "../front/launch.mjs";
+import {
+  agentServerMemberEnv,
+  entryScript,
+  frontEnv,
+  membersOn,
+} from "../front/launch.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -1193,6 +1198,7 @@ function startAgentServer(config) {
       verbose: config.verbose,
     }),
     ...buildAgentServerAutomationEnv(config),
+    ...agentServerMemberEnv(config),
     OPENHANDS_REMOTE_WS_READY_REQUIRED:
       process.env.OPENHANDS_REMOTE_WS_READY_REQUIRED || "false",
     // Ensure the agent-server uses the resolved key from config. This is

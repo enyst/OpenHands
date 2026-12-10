@@ -38,6 +38,7 @@ import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "../auth/index.mjs";
 import {
   DEFAULT_BIND_HOST,
   isForeignLoopbackRequest,
+  isLoopbackHostname,
   resolveBindHost,
 } from "../scripts/bind-host.mjs";
 import {
@@ -139,6 +140,52 @@ auth/index.mjs.
 `);
 }
 
+function isLoopbackUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  return isLoopbackHostname(url.hostname.replace(/^\[|\]$/g, "").toLowerCase());
+}
+
+/**
+ * Whether the agent-server refuses a caller with no credential. Without
+ * keys or issuer trust it treats such a caller as a writer, and then every
+ * member check here would be for show. Asked once it answers; until then
+ * every forward waits on it.
+ */
+export function createBackendGuard(agentServer, { fetchImpl = fetch } = {}) {
+  let guarded = null;
+  let pending = null;
+  async function probe() {
+    try {
+      const res = await fetchImpl(
+        new URL("/api/conversations/count", agentServer),
+        { redirect: "manual", signal: AbortSignal.timeout(5000) },
+      );
+      await res.body?.cancel();
+      if (res.status === 401 || res.status === 403) guarded = true;
+      else
+        console.error(
+          `The agent-server at ${agentServer} answered ${res.status} to a request with no credential. Members stay out until it requires one (a session key or issuer keys).`,
+        );
+    } catch {
+      // Not up yet; the proxy would answer 502 anyway. Ask again next time.
+    }
+    return guarded === true;
+  }
+  return function isGuarded() {
+    if (guarded) return Promise.resolve(true);
+    pending ??= probe().finally(() => {
+      pending = null;
+    });
+    return pending;
+  };
+}
+
 /** The front's settings; throws when it could not do its job. */
 export function buildConfig(args, env = process.env) {
   if (env.OH_CANVAS_AUTH?.trim() !== "members") {
@@ -154,6 +201,24 @@ export function buildConfig(args, env = process.env) {
   if (!args.defaultBackend) {
     throw new Error(
       "The front needs the pages: --default http://127.0.0.1:<static server port>.",
+    );
+  }
+  // The front adds credentials on the way out, so every upstream must be a
+  // service on this machine.
+  for (const [prefix, url] of [
+    ...Object.entries(args.routes),
+    ["--default", args.defaultBackend],
+  ]) {
+    if (!isLoopbackUrl(url)) {
+      throw new Error(
+        `The front forwards only to this machine: ${prefix}=${url} must be http://127.0.0.1:<port> (or localhost, [::1]).`,
+      );
+    }
+  }
+  const automation = args.routes[AUTOMATION_PREFIX];
+  if (automation && automation === args.routes[AGENT_SERVER_ROUTE]) {
+    throw new Error(
+      `The automation service and the agent-server need their own addresses: ${AUTOMATION_PREFIX} and ${AGENT_SERVER_ROUTE} are both ${automation}.`,
     );
   }
   return {
@@ -173,10 +238,13 @@ export function buildConfig(args, env = process.env) {
 
 /**
  * @param {ReturnType<typeof buildConfig>} config
- * @param {{ env?: Record<string, string | undefined>, auth?: ReturnType<typeof mountCanvasAuth> }} [options]
- *   `auth` lets tests pass a prepared module.
+ * @param {{ env?: Record<string, string | undefined>, auth?: ReturnType<typeof mountCanvasAuth>, backendGuard?: () => Promise<boolean> }} [options]
+ *   `auth` and `backendGuard` let tests pass prepared ones.
  */
-export function startFront(config, { env = process.env, auth } = {}) {
+export function startFront(
+  config,
+  { env = process.env, auth, backendGuard } = {},
+) {
   const host = config.host || DEFAULT_BIND_HOST;
   const sessionApiKey =
     env.LOCAL_BACKEND_API_KEY?.trim() || env.SESSION_API_KEY?.trim() || null;
@@ -195,6 +263,8 @@ export function startFront(config, { env = process.env, auth } = {}) {
 
   const prefixed = createRouter(config.routes);
   const agentServer = prefixed(AGENT_SERVER_ROUTE);
+  const automation = config.routes[AUTOMATION_PREFIX] ?? null;
+  const isGuarded = backendGuard ?? createBackendGuard(agentServer);
   const proxy = createProxyHandlers({ label: `front:${config.port}` });
   const uninstallDiagnostics = proxy.installDiagnostics();
 
@@ -220,6 +290,19 @@ export function startFront(config, { env = process.env, auth } = {}) {
       res.setHeader("Referrer-Policy", "no-referrer");
     }
     if (matchesPathPrefix(url, AUTOMATION_PREFIX)) {
+      // The automation key goes only to the automation service.
+      if (backend !== automation) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: {
+              code: "not_found",
+              message: "Automation is not running here.",
+            },
+          }),
+        );
+        return;
+      }
       if (canvasAuth.gateAutomation(req, res)) return;
     } else if (backend === agentServer) {
       // A member's session became a token, or the request was refused.
@@ -227,16 +310,28 @@ export function startFront(config, { env = process.env, auth } = {}) {
     }
     // No upstream gets the member session cookie.
     canvasAuth.stripSessionCookie(req);
-    if (
-      backend === agentServer &&
-      config.runtimeServicesInfo &&
-      isServerInfoRequest(req) &&
-      (req.method === "GET" || req.method === "HEAD")
-    ) {
-      proxyServerInfoRequest(req, res, backend, config.runtimeServicesInfo);
+    if (backend !== agentServer) {
+      proxy.proxyHttp(req, res, backend);
       return;
     }
-    proxy.proxyHttp(req, res, backend);
+    isGuarded().then((guarded) => {
+      if (!guarded) {
+        res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end(
+          "The agent-server does not require a credential, so the front keeps it closed.",
+        );
+        return;
+      }
+      if (
+        config.runtimeServicesInfo &&
+        isServerInfoRequest(req) &&
+        (req.method === "GET" || req.method === "HEAD")
+      ) {
+        proxyServerInfoRequest(req, res, backend, config.runtimeServicesInfo);
+        return;
+      }
+      proxy.proxyHttp(req, res, backend);
+    });
   });
 
   server.on("upgrade", (req, socket, head) => {
@@ -258,7 +353,19 @@ export function startFront(config, { env = process.env, auth } = {}) {
       return;
     }
     canvasAuth.stripSessionCookie(req);
-    proxy.proxyWebSocket(req, socket, head, backend);
+    if (backend !== agentServer) {
+      proxy.proxyWebSocket(req, socket, head, backend);
+      return;
+    }
+    isGuarded().then((guarded) => {
+      if (!guarded) {
+        socket.end(
+          "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n",
+        );
+        return;
+      }
+      proxy.proxyWebSocket(req, socket, head, backend);
+    });
   });
 
   server.on("clientError", (err, socket) => {

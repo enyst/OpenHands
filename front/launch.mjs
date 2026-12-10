@@ -38,3 +38,18 @@ export function frontEnv(config, secrets = {}) {
     ...secrets,
   };
 }
+
+/**
+ * What the agent-server gets on top of its usual environment when members
+ * are on: a write log, which it requires once it trusts member tokens.
+ * An operator's own OH_WRITE_LOG_PATH wins.
+ *
+ * @param {{ stateDir: string }} config
+ */
+export function agentServerMemberEnv(config, env = process.env) {
+  if (!membersOn(env)) return {};
+  return {
+    OH_WRITE_LOG_PATH:
+      env.OH_WRITE_LOG_PATH?.trim() || join(config.stateDir, "write_log.jsonl"),
+  };
+}

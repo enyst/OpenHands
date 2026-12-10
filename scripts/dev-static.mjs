@@ -75,7 +75,12 @@ import {
 } from "./dev-with-automation.mjs";
 import { applySessionKeyPolicy, bindHostArgs } from "./bind-host.mjs";
 import { takeAuthSecrets, withoutAuthSecrets } from "../auth/secrets.mjs";
-import { entryScript, frontEnv, membersOn } from "../front/launch.mjs";
+import {
+  agentServerMemberEnv,
+  entryScript,
+  frontEnv,
+  membersOn,
+} from "../front/launch.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -362,6 +367,7 @@ function startAgentServer(config) {
       verbose: config.verbose,
     }),
     ...buildAgentServerAutomationEnv(config),
+    ...agentServerMemberEnv(config),
   };
 
   spawnService(
@@ -370,7 +376,8 @@ function startAgentServer(config) {
     [
       ...agentServerCmd.args,
       "--host",
-      "0.0.0.0",
+      // With members on, only the front may reach it.
+      membersOn() ? "127.0.0.1" : "0.0.0.0",
       "--port",
       String(config.agentServerPort),
     ],
@@ -417,7 +424,7 @@ function startAutomationBackend(config) {
     [
       ...automationCmd.args,
       "--host",
-      "0.0.0.0",
+      membersOn() ? "127.0.0.1" : "0.0.0.0",
       "--port",
       config.autoBackendPort.toString(),
       // Uvicorn's own level; see uvicornLogLevel. Uvicorn rejects the Python
