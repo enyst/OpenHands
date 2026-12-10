@@ -53,22 +53,23 @@ export const useTestHelper = () => {
 /**
  * Replies the user might send next, for the agent's latest message
  * (`lastEventId` changes when a new one arrives). Off unless the feature is
- * on and the agent is waiting for the user.
+ * on, the Helper is ready, and the agent is waiting for the user.
  */
 export const useSuggestedReplies = (
   conversationId: string | undefined,
   lastEventId: string | undefined,
   waiting: boolean,
 ) => {
-  const enabled = useIntelligentUi();
+  const { data: roles, isEnabled: rolesEnabled } = useModelRoles();
+  const helper = roles?.roles.find((role) => role.role === "helper");
   const { backend } = useActiveBackend();
   return useQuery({
     queryKey: ["suggested-replies", backend.id, conversationId, lastEventId],
     queryFn: () => modelRolesService.suggestedReplies(conversationId!),
     enabled:
-      enabled &&
+      rolesEnabled &&
+      helper?.status === "ready" &&
       waiting &&
-      backend.kind === "local" &&
       Boolean(conversationId && lastEventId),
     staleTime: Infinity,
     retry: false,

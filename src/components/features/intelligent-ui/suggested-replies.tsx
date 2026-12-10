@@ -16,9 +16,14 @@ export function SuggestedReplies({
   lastEventId: string | undefined;
   waiting: boolean;
 }) {
-  const { data } = useSuggestedReplies(conversationId, lastEventId, waiting);
+  const { data, isEnabled } = useSuggestedReplies(
+    conversationId,
+    lastEventId,
+    waiting,
+  );
   const setSuggestion = useComposerSuggestionStore((s) => s.setSuggestion);
-  const suggestion = waiting ? (data?.replies[0] ?? null) : null;
+  // A disabled query can still contain the last ready Helper's reply.
+  const suggestion = isEnabled ? (data?.replies[0] ?? null) : null;
 
   useEffect(() => {
     setSuggestion(suggestion);

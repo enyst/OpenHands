@@ -72,6 +72,19 @@ const turnOn = (enabled = true) =>
     .spyOn(experimentalFeaturesService, "listExperimentalFeatures")
     .mockResolvedValue([feature(enabled)]);
 
+const readyHelper = () => {
+  vi.spyOn(modelRolesService, "getModelRoles").mockResolvedValue(
+    roles({ profile: "small", status: "ready" }),
+  );
+  return vi.spyOn(modelRolesService, "suggestedReplies").mockResolvedValue({
+    replies: ["Ship it", "Show me the diff"],
+    for_event_id: "e1",
+    profile: "small",
+    model: "deepseek/deepseek-chat",
+    cost_per_use: 0.0002,
+  });
+};
+
 describe("Intelligent interface", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -161,15 +174,7 @@ describe("Intelligent interface", () => {
 
   it("shows the suggested reply as ghost text that Tab takes into the empty input", async () => {
     turnOn();
-    const suggest = vi
-      .spyOn(modelRolesService, "suggestedReplies")
-      .mockResolvedValue({
-        replies: ["Ship it", "Show me the diff"],
-        for_event_id: "e1",
-        profile: "small",
-        model: "deepseek/deepseek-chat",
-        cost_per_use: 0.0002,
-      });
+    const suggest = readyHelper();
     const onSubmit = vi.fn();
     const user = userEvent.setup();
     const view = (waiting: boolean) => (
@@ -230,6 +235,58 @@ describe("Intelligent interface", () => {
     expect(screen.getByTestId("chat-plus-button")).toHaveFocus();
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it.each(["Intelligent interface", "Helper role"])(
+    "stops showing and accepting a cached reply when %s is turned off",
+    async (setting) => {
+      const listFeatures = turnOn();
+      readyHelper();
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      renderWithProviders(
+        <>
+          <SuggestedReplies conversationId="c1" lastEventId="e1" waiting />
+          <CustomChatInput onSubmit={onSubmit} placeholder={PLACEHOLDER} />
+          {setting === "Intelligent interface" ? (
+            <ExperimentalSettingsScreen />
+          ) : (
+            <ModelRolesSettingsScreen />
+          )}
+        </>,
+      );
+      const input = await screen.findByRole("textbox", { name: /Ship it/ });
+
+      if (setting === "Intelligent interface") {
+        listFeatures.mockResolvedValue([feature(false)]);
+        vi.spyOn(
+          experimentalFeaturesService,
+          "updateExperimentalFeature",
+        ).mockResolvedValue(feature(false));
+        await user.click(
+          screen.getByTestId("experimental-switch-intelligent_ui"),
+        );
+      } else {
+        vi.spyOn(modelRolesService, "updateModelRoles").mockResolvedValue(
+          roles(),
+        );
+        await user.click(screen.getByTestId("model-role-input-helper"));
+        await user.click(
+          await screen.findByRole("option", {
+            name: "INTELLIGENT_UI$OPTION_OFF",
+          }),
+        );
+      }
+
+      await waitFor(() =>
+        expect(input).toHaveAttribute("data-placeholder", PLACEHOLDER),
+      );
+      await user.click(input);
+      await user.tab();
+      expect(input).toBeEmptyDOMElement();
+      expect(screen.getByTestId("chat-plus-button")).toHaveFocus();
+      expect(onSubmit).not.toHaveBeenCalled();
+    },
+  );
 
   it("shows the helper's summary on a board card only with the feature on", async () => {
     turnOn(false);
