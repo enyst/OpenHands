@@ -79,13 +79,11 @@ describe("the command menu settings group", () => {
     // Act
     const routes = createLocalCommandMenuItems().map((item) => item.to);
 
-    // Assert — Condenser is per agent profile on the default local backend;
-    // Model roles is listed only while the intelligent interface is on.
+    // Assert — Condenser is per agent profile on the default local backend.
     expect(routes).toEqual(
       expect.arrayContaining(
         OSS_NAV_ITEMS.map((navItem) => navItem.to).filter(
-          (to) =>
-            to !== "/settings/condenser" && to !== "/settings/model-roles",
+          (to) => to !== "/settings/condenser",
         ),
       ),
     );

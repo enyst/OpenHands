@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useSuggestedReplies } from "#/hooks/query/use-model-roles";
+import { useSuggestedReplies } from "#/hooks/query/use-intelligent-ui";
 import { useComposerSuggestionStore } from "#/stores/composer-suggestion-store";
 
 /**

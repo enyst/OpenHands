@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { I18nKey } from "#/i18n/declaration";
-import { formatCost } from "#/api/model-roles-service/model-roles-service.api";
+import { formatCost } from "#/api/intelligent-ui-service/intelligent-ui-service.api";
 
 /**
  * The ✦ on anything the helper model made. Its tooltip says which model made
@@ -18,7 +18,7 @@ export function HelperMark({
   const { t } = useTranslation("openhands");
   const cost = formatCost(costPerUse ?? null);
   const title = t(I18nKey.INTELLIGENT_UI$MADE_BY, {
-    model: model ?? t(I18nKey.INTELLIGENT_UI$ROLE_HELPER),
+    model: model ?? t(I18nKey.INTELLIGENT_UI$HELPER),
     cost: cost ? ` · ${t(I18nKey.INTELLIGENT_UI$PER_USE, { cost })}` : "",
   });
   return (

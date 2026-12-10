@@ -7,7 +7,7 @@ import { SidebarConversationList } from "#/components/features/sidebar/sidebar-c
 import { NavigationProvider } from "#/context/navigation-context";
 import { experimentalFeaturesService } from "#/api/experimental-features-service/experimental-features-service.api";
 import ProjectsService from "#/api/projects-service/projects-service.api";
-import { modelRolesService } from "#/api/model-roles-service/model-roles-service.api";
+import { intelligentUiService } from "#/api/intelligent-ui-service/intelligent-ui-service.api";
 import {
   AUDIT,
   BOARD,
@@ -186,20 +186,17 @@ describe("Sidebar in a project view", () => {
       ] as Awaited<
         ReturnType<typeof experimentalFeaturesService.listExperimentalFeatures>
       >);
-      const getRoles = vi
-        .spyOn(modelRolesService, "getModelRoles")
+      const getSettings = vi
+        .spyOn(intelligentUiService, "getSettings")
         .mockResolvedValue({
-          roles: [
-            {
-              role: "helper",
-              profile: "small",
-              model: "deepseek/deepseek-chat",
-              status,
-              cost_per_use: 0.0003,
-            },
-          ],
           helper: {
-            daily_limit: 0.25,
+            profile: "small",
+            model: "deepseek/deepseek-chat",
+            status,
+            cost_per_use: 0.0003,
+          },
+          daily_limit: 0.25,
+          spend: {
             today_cost: 0,
             today_uses: 0,
             week_cost: 0,
@@ -219,7 +216,7 @@ describe("Sidebar in a project view", () => {
       });
       renderSidebar();
       const coordinator = await rowOf("PROJECTS$COORDINATOR");
-      await waitFor(() => expect(getRoles).toHaveBeenCalled());
+      await waitFor(() => expect(getSettings).toHaveBeenCalled());
       if (shown) {
         const summary = await within(coordinator).findByTestId(
           "project-conversation-summary",

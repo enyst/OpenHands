@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  modelRolesService,
-  type ModelRolesResponse,
-  type ModelRolesUpdate,
-} from "#/api/model-roles-service/model-roles-service.api";
+  IntelligentUIRequestError,
+  intelligentUiService,
+  type IntelligentUISettings,
+  type IntelligentUIUpdate,
+} from "#/api/intelligent-ui-service/intelligent-ui-service.api";
 import { useActiveBackend } from "#/contexts/active-backend-context";
 import { useIsExperimentalFeatureEnabled } from "#/hooks/query/use-experimental-features";
 
@@ -12,18 +13,22 @@ export const INTELLIGENT_UI_FEATURE = "intelligent_ui";
 export const useIntelligentUi = () =>
   useIsExperimentalFeatureEnabled(INTELLIGENT_UI_FEATURE);
 
-const modelRolesKey = (backendId: string) =>
-  ["model-roles", backendId] as const;
+const settingsKey = (backendId: string) =>
+  ["intelligent-ui-settings", backendId] as const;
 
-/** The user's model roles and the helper's spend, while the feature is on. */
-export const useModelRoles = () => {
+/** The helper, its daily limit and spend, while the feature is on. */
+export const useIntelligentUiSettings = () => {
   const enabled = useIntelligentUi();
   const { backend } = useActiveBackend();
-  return useQuery<ModelRolesResponse, Error>({
-    queryKey: modelRolesKey(backend.id),
-    queryFn: modelRolesService.getModelRoles,
+  return useQuery<IntelligentUISettings, Error>({
+    queryKey: settingsKey(backend.id),
+    queryFn: intelligentUiService.getSettings,
     enabled: enabled && backend.kind === "local",
     staleTime: 1000 * 30,
+    // 404 with the switch on: the server predates these settings.
+    retry: (count, error) =>
+      !(error instanceof IntelligentUIRequestError && error.status === 404) &&
+      count < 3,
   });
 };
 
@@ -33,22 +38,19 @@ export const useModelRoles = () => {
  */
 export const useHelperReady = () => {
   const enabled = useIntelligentUi();
-  const { data } = useModelRoles();
-  return (
-    enabled &&
-    !!data?.roles.some((r) => r.role === "helper" && r.status === "ready")
-  );
+  const { data } = useIntelligentUiSettings();
+  return enabled && data?.helper.status === "ready";
 };
 
-export const useUpdateModelRoles = () => {
+export const useUpdateIntelligentUiSettings = () => {
   const queryClient = useQueryClient();
   const { backend } = useActiveBackend();
   return useMutation({
-    mutationFn: (update: ModelRolesUpdate) =>
-      modelRolesService.updateModelRoles(update),
+    mutationFn: (update: IntelligentUIUpdate) =>
+      intelligentUiService.updateSettings(update),
     meta: { disableToast: true },
-    onSuccess: (roles) =>
-      queryClient.setQueryData(modelRolesKey(backend.id), roles),
+    onSuccess: (settings) =>
+      queryClient.setQueryData(settingsKey(backend.id), settings),
   });
 };
 
@@ -56,32 +58,31 @@ export const useTestHelper = () => {
   const queryClient = useQueryClient();
   const { backend } = useActiveBackend();
   return useMutation({
-    mutationFn: modelRolesService.testHelper,
+    mutationFn: intelligentUiService.testHelper,
     meta: { disableToast: true },
-    onSuccess: ({ roles }) =>
-      queryClient.setQueryData(modelRolesKey(backend.id), roles),
+    onSuccess: ({ settings }) =>
+      queryClient.setQueryData(settingsKey(backend.id), settings),
   });
 };
 
 /**
  * Replies the user might send next, for the agent's latest message
  * (`lastEventId` changes when a new one arrives). Off unless the feature is
- * on, the Helper is ready, and the agent is waiting for the user.
+ * on, the helper is ready, and the agent is waiting for the user.
  */
 export const useSuggestedReplies = (
   conversationId: string | undefined,
   lastEventId: string | undefined,
   waiting: boolean,
 ) => {
-  const { data: roles, isEnabled: rolesEnabled } = useModelRoles();
-  const helper = roles?.roles.find((role) => role.role === "helper");
+  const { data: settings, isEnabled } = useIntelligentUiSettings();
   const { backend } = useActiveBackend();
   return useQuery({
     queryKey: ["suggested-replies", backend.id, conversationId, lastEventId],
-    queryFn: () => modelRolesService.suggestedReplies(conversationId!),
+    queryFn: () => intelligentUiService.suggestedReplies(conversationId!),
     enabled:
-      rolesEnabled &&
-      helper?.status === "ready" &&
+      isEnabled &&
+      settings?.helper.status === "ready" &&
       waiting &&
       Boolean(conversationId && lastEventId),
     staleTime: Infinity,
