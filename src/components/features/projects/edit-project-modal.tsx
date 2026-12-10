@@ -10,10 +10,14 @@ import { ConfirmationModal } from "#/components/shared/modals/confirmation-modal
 import { BrandButton } from "#/components/features/settings/brand-button";
 import { I18nKey } from "#/i18n/declaration";
 import ProjectsService, {
+  isArchivedProject,
   type Project,
 } from "#/api/projects-service/projects-service.api";
 import { useActiveBackend } from "#/contexts/active-backend-context";
-import { projectsQueryRoot } from "#/hooks/query/use-projects";
+import {
+  projectsQueryRoot,
+  useProjectConversations,
+} from "#/hooks/query/use-projects";
 import { displayApiErrorToast } from "#/utils/custom-toast-handlers";
 import {
   formControlFieldClassName,
@@ -21,30 +25,46 @@ import {
 } from "#/utils/form-control-classes";
 import { cn } from "#/utils/utils";
 
+/** The two ways a project ends: archived to read, or deleted. */
+export type ProjectEnding = "archive" | "delete";
+
 interface EditProjectModalProps {
   project: Project;
   onClose: () => void;
-  onDeleted: () => void;
-  /** Open straight on the delete confirmation; cancelling it closes. */
-  confirmingDelete?: boolean;
+  /** After the project was archived or deleted. */
+  onEnded: (ending: ProjectEnding) => void;
+  /** Open straight on that confirmation; cancelling it closes. */
+  confirming?: ProjectEnding;
 }
 
-/** Rename a project, change its goal, or delete it. */
+/** Rename a project, change its goal, archive it or delete it. */
 export function EditProjectModal({
   project,
   onClose,
-  onDeleted,
-  confirmingDelete = false,
+  onEnded,
+  confirming: confirmingAtOpen,
 }: EditProjectModalProps) {
   const { t } = useTranslation("openhands");
   const queryClient = useQueryClient();
   const { backend } = useActiveBackend();
   const [name, setName] = React.useState(project.name);
   const [goal, setGoal] = React.useState(project.description);
-  const [isConfirmingDelete, setIsConfirmingDelete] =
-    React.useState(confirmingDelete);
+  const [confirming, setConfirming] = React.useState(confirmingAtOpen);
+  const { data: board } = useProjectConversations(project.id);
+  const count = board
+    ? board.conversations.length + (board.coordinator ? 1 : 0)
+    : null;
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: projectsQueryRoot(backend) });
+  // Archiving or deleting changes the project's conversations too: their
+  // cached details still name the project until they are read again.
+  const refreshConversations = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["user", "conversations"] }),
+      queryClient.invalidateQueries({ queryKey: ["user", "conversation"] }),
+    ]);
+  const cancelConfirmation = () =>
+    confirmingAtOpen ? onClose() : setConfirming(undefined);
 
   const save = useMutation({
     mutationFn: () =>
@@ -60,33 +80,44 @@ export function EditProjectModal({
     onError: (error) =>
       displayApiErrorToast(error, t(I18nKey.PROJECTS$UPDATE_FAILED)),
   });
-  const remove = useMutation({
-    mutationFn: () => ProjectsService.deleteProject(project.id),
+  const end = useMutation({
+    mutationFn: async (ending: ProjectEnding) => {
+      if (ending === "archive")
+        await ProjectsService.archiveProject(project.id);
+      else await ProjectsService.deleteProject(project.id);
+      return ending;
+    },
     meta: { disableToast: true },
-    onSuccess: () => {
-      refresh();
-      onDeleted();
+    onSuccess: async (ending) => {
+      await Promise.all([refresh(), refreshConversations()]);
+      onEnded(ending);
     },
     onError: (error) => {
-      if (confirmingDelete) onClose();
-      else setIsConfirmingDelete(false);
+      cancelConfirmation();
       displayApiErrorToast(error, t(I18nKey.PROJECTS$UPDATE_FAILED));
     },
   });
 
-  const busy = save.isPending || remove.isPending;
+  const busy = save.isPending || end.isPending;
   const canSave = name.trim().length > 0 && !busy;
+  const archived = isArchivedProject(project);
 
-  if (isConfirmingDelete) {
+  if (confirming) {
+    const deleting = confirming === "delete";
     return (
       <ConfirmationModal
-        text={t(I18nKey.PROJECTS$DELETE_CONFIRM, { name: project.name })}
-        confirmText={t(I18nKey.BUTTON$DELETE)}
-        isConfirming={remove.isPending}
-        onCancel={() =>
-          confirmingDelete ? onClose() : setIsConfirmingDelete(false)
-        }
-        onConfirm={() => remove.mutate()}
+        text={t(
+          deleting
+            ? I18nKey.PROJECTS$DELETE_CONFIRM
+            : I18nKey.PROJECTS$ARCHIVE_CONFIRM,
+          { name: project.name, count: count ?? "…" },
+        )}
+        confirmText={t(
+          deleting ? I18nKey.BUTTON$DELETE : I18nKey.ACTION$CONFIRM_ARCHIVE,
+        )}
+        isConfirming={end.isPending}
+        onCancel={cancelConfirmation}
+        onConfirm={() => end.mutate(confirming)}
       />
     );
   }
@@ -133,15 +164,28 @@ export function EditProjectModal({
             />
           </label>
           <div className="flex flex-wrap justify-between gap-2">
-            <BrandButton
-              testId="edit-project-delete"
-              type="button"
-              variant="danger"
-              isDisabled={busy}
-              onClick={() => setIsConfirmingDelete(true)}
-            >
-              {t(I18nKey.PROJECTS$DELETE)}
-            </BrandButton>
+            <span className="flex gap-2">
+              {archived ? null : (
+                <BrandButton
+                  testId="edit-project-archive"
+                  type="button"
+                  variant="secondary"
+                  isDisabled={busy}
+                  onClick={() => setConfirming("archive")}
+                >
+                  {t(I18nKey.PROJECTS$ARCHIVE)}
+                </BrandButton>
+              )}
+              <BrandButton
+                testId="edit-project-delete"
+                type="button"
+                variant="danger"
+                isDisabled={busy}
+                onClick={() => setConfirming("delete")}
+              >
+                {t(I18nKey.PROJECTS$DELETE)}
+              </BrandButton>
+            </span>
             <span className="flex gap-2">
               <BrandButton type="button" variant="secondary" onClick={onClose}>
                 {t(I18nKey.BUTTON$CANCEL)}

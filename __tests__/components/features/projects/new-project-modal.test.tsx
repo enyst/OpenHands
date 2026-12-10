@@ -201,6 +201,7 @@ describe("NewProjectModal", () => {
 
     expect(await createProject()).toEqual({
       working_dir: "/work/new",
+      new_working_dir: true,
       title: "Tools",
       confirmation_policy: { kind: "AlwaysConfirm" },
       max_iterations: 80,
@@ -372,7 +373,11 @@ describe("NewProjectModal", () => {
       );
       expect(create.mock.calls[0][0]).toMatchObject({
         name: SOURCE.title,
-        coordinator: { working_dir: "/work/notes", title: SOURCE.title },
+        coordinator: {
+          working_dir: "/work/notes",
+          new_working_dir: false,
+          title: SOURCE.title,
+        },
       });
       expect(send).toHaveBeenCalledWith("c0ffee", {
         role: "user",

@@ -9,8 +9,12 @@ import { ProjectBoard } from "#/components/features/projects/project-board";
 import { ProjectFiles } from "#/components/features/projects/project-files";
 import { ProjectMemory } from "#/components/features/projects/project-memory";
 import { EditProjectModal } from "#/components/features/projects/edit-project-modal";
+import { ArchivedProjectNotice } from "#/components/features/projects/archived-project-notice";
 import { ProjectsOffNotice } from "#/components/features/projects/projects-off-notice";
-import { projectIdKey } from "#/api/projects-service/projects-service.api";
+import {
+  isArchivedProject,
+  projectIdKey,
+} from "#/api/projects-service/projects-service.api";
 import {
   useProject,
   useProjectConversations,
@@ -130,6 +134,9 @@ export default function ProjectPage() {
             </p>
           ) : null}
         </div>
+        {isArchivedProject(project) ? (
+          <ArchivedProjectNotice projectName={project.name} />
+        ) : null}
 
         <section
           data-testid="project-coordinator"
@@ -195,7 +202,11 @@ export default function ProjectPage() {
             />
           ) : null}
           {board ? (
-            <ProjectBoard projectId={projectId} conversations={conversations} />
+            <ProjectBoard
+              projectId={projectId}
+              conversations={conversations}
+              readOnly={isArchivedProject(project)}
+            />
           ) : !boardError ? (
             <p className="text-sm text-muted">{t(I18nKey.PROJECTS$LOADING)}</p>
           ) : null}
@@ -207,7 +218,11 @@ export default function ProjectPage() {
           <EditProjectModal
             project={project}
             onClose={() => setIsEditing(false)}
-            onDeleted={() => navigate(pathOutsideProject)}
+            onEnded={(ending) =>
+              ending === "delete"
+                ? navigate(pathOutsideProject)
+                : setIsEditing(false)
+            }
           />
         ) : null}
       </>

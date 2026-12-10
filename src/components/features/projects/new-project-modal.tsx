@@ -115,6 +115,9 @@ export function NewProjectModal({ onClose, onCreated }: NewProjectModalProps) {
         description: goal.trim(),
         coordinator: {
           working_dir: workingDir,
+          // No folder picked: the coordinator gets a new one, which is the
+          // project's own and goes when the project is archived.
+          new_working_dir: !workspace,
           title: name.trim(),
           ...buildConversationLaunchPolicies(settings),
         },

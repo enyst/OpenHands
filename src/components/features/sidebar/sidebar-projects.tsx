@@ -8,8 +8,12 @@ import { StyledTooltip } from "#/components/shared/buttons/styled-tooltip";
 import { ContextMenu } from "#/ui/context-menu";
 import { ContextMenuListItem } from "#/components/features/context-menu/context-menu-list-item";
 import { EllipsisButton } from "#/components/features/conversation-panel/ellipsis-button";
-import { EditProjectModal } from "#/components/features/projects/edit-project-modal";
 import {
+  EditProjectModal,
+  type ProjectEnding,
+} from "#/components/features/projects/edit-project-modal";
+import {
+  isArchivedProject,
   projectIdKey,
   type Project,
 } from "#/api/projects-service/projects-service.api";
@@ -67,12 +71,15 @@ function ProjectMenu({
   style,
   onBoard,
   onRename,
+  onArchive,
   onDelete,
   onClose,
 }: {
   style: React.CSSProperties;
   onBoard: () => void;
   onRename: () => void;
+  /** Unset for a project archived already. */
+  onArchive?: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
@@ -107,6 +114,14 @@ function ProjectMenu({
         >
           {t(I18nKey.BUTTON$RENAME)}
         </ContextMenuListItem>
+        {onArchive ? (
+          <ContextMenuListItem
+            testId="sidebar-project-archive"
+            onClick={run(onArchive)}
+          >
+            {t(I18nKey.PROJECTS$ARCHIVE)}
+          </ContextMenuListItem>
+        ) : null}
         <ContextMenuListItem
           testId="sidebar-project-delete"
           onClick={run(onDelete)}
@@ -133,7 +148,17 @@ function ProjectRow({
   const { project, needsYou, working } = item;
   const anchorRef = React.useRef<HTMLButtonElement>(null);
   let state: React.ReactNode = null;
-  if (needsYou > 0) {
+  const archived = isArchivedProject(project);
+  if (archived) {
+    state = (
+      <span
+        data-testid="sidebar-project-archived"
+        className="text-xs text-muted"
+      >
+        {t(I18nKey.COMMON$ARCHIVED)}
+      </span>
+    );
+  } else if (needsYou > 0) {
     state = (
       <span
         data-testid="sidebar-project-needs-you"
@@ -180,7 +205,11 @@ function ProjectRow({
         <span className={SIDEBAR_ICON_SLOT_CLASS}>
           <FolderKanban width={16} height={16} aria-hidden />
         </span>
-        <span className="min-w-0 flex-1 truncate">{project.name}</span>
+        <span
+          className={cn("min-w-0 flex-1 truncate", archived && "text-muted")}
+        >
+          {project.name}
+        </span>
         {state ? (
           <span className={cn("shrink-0", hoverRevealYieldClassName(menuOpen))}>
             {state}
@@ -220,7 +249,8 @@ function ProjectRow({
 
 /**
  * The projects as rows: a click opens the project's coordinator; the row's
- * menu (its ⋮ or a right click) opens the board, renames or deletes it.
+ * menu (its ⋮ or a right click) opens the board, renames, archives or
+ * deletes it.
  */
 function ProjectList({
   items,
@@ -238,7 +268,7 @@ function ProjectList({
   } | null>(null);
   const [editing, setEditing] = React.useState<{
     project: Project;
-    deleting: boolean;
+    confirming?: ProjectEnding;
   } | null>(null);
   const shown = showAll ? items : items.slice(0, SHOWN_PROJECTS);
   return (
@@ -274,18 +304,24 @@ function ProjectList({
             onNavigate?.();
             navigate(projectPath(menu.project.id));
           }}
-          onRename={() =>
-            setEditing({ project: menu.project, deleting: false })
+          onRename={() => setEditing({ project: menu.project })}
+          onArchive={
+            isArchivedProject(menu.project)
+              ? undefined
+              : () =>
+                  setEditing({ project: menu.project, confirming: "archive" })
           }
-          onDelete={() => setEditing({ project: menu.project, deleting: true })}
+          onDelete={() =>
+            setEditing({ project: menu.project, confirming: "delete" })
+          }
         />
       ) : null}
       {editing ? (
         <EditProjectModal
           project={editing.project}
-          confirmingDelete={editing.deleting}
+          confirming={editing.confirming}
           onClose={() => setEditing(null)}
-          onDeleted={() => setEditing(null)}
+          onEnded={() => setEditing(null)}
         />
       ) : null}
     </>

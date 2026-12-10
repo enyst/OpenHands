@@ -212,6 +212,52 @@ describe("Projects in the sidebar", () => {
     expect(remove).toHaveBeenCalledWith(QUIET);
   });
 
+  it("Archive asks with the conversation count, then archives", async () => {
+    vi.spyOn(ProjectsService, "listProjects").mockResolvedValue([
+      project(QUIET, "Quiet", "coord"),
+    ]);
+    vi.spyOn(ProjectsService, "listConversations").mockResolvedValue({
+      project_id: QUIET,
+      coordinator: member("idle"),
+      conversations: [member("idle"), member("working")],
+    });
+    const archive = vi
+      .spyOn(ProjectsService, "archiveProject")
+      .mockResolvedValue({ ...project(QUIET, "Quiet"), archived_at: NEW });
+    renderSidebar();
+
+    const row = await screen.findByTestId("sidebar-project");
+    fireEvent.contextMenu(row);
+    await userEvent.click(screen.getByTestId("sidebar-project-archive"));
+    expect(
+      await screen.findByText((text) =>
+        text.startsWith(I18nKey.PROJECTS$ARCHIVE_CONFIRM),
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByText(I18nKey.ACTION$CONFIRM_ARCHIVE));
+    expect(archive).toHaveBeenCalledWith(QUIET);
+  });
+
+  it("an archived project is marked and offers no Archive", async () => {
+    vi.spyOn(ProjectsService, "listProjects").mockResolvedValue([
+      { ...project(QUIET, "Quiet"), archived_at: NEW },
+    ]);
+    vi.spyOn(ProjectsService, "listConversations").mockResolvedValue({
+      project_id: QUIET,
+      coordinator: null,
+      conversations: [],
+    });
+    renderSidebar();
+
+    const row = await screen.findByTestId("sidebar-project");
+    expect(
+      within(row).getByTestId("sidebar-project-archived"),
+    ).toBeInTheDocument();
+    fireEvent.contextMenu(row);
+    expect(screen.getByTestId("sidebar-project-delete")).toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-project-archive")).toBeNull();
+  });
+
   it("in the collapsed rail, the Projects icon shows them in a popover", async () => {
     vi.spyOn(ProjectsService, "listProjects").mockResolvedValue([
       project(QUIET, "Quiet"),

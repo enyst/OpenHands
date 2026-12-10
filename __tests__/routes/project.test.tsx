@@ -433,4 +433,26 @@ describe("ProjectPage", () => {
     await userEvent.click(screen.getByTestId("confirm-button"));
     await waitFor(() => expect(remove).toHaveBeenCalledWith(PROJECT_ID));
   });
+  it("shows an archived project as read-only", async () => {
+    setProjectsFeature(true);
+    const getProject = vi.mocked(ProjectsService.getProject);
+    const project = await getProject(PROJECT_ID);
+    getProject.mockResolvedValue({
+      ...project,
+      archived_at: "2026-12-10T08:00:00Z",
+    });
+    renderPage();
+
+    expect(
+      await screen.findByTestId("archived-project-notice"),
+    ).toBeInTheDocument();
+    expect(await screen.findAllByTestId("project-file")).not.toHaveLength(0);
+    expect(screen.queryByTestId("project-file-upload")).toBeNull();
+    expect(screen.queryByTestId("project-file-delete")).toBeNull();
+    expect(await screen.findAllByTestId("project-card-state")).not.toHaveLength(
+      0,
+    );
+    expect(screen.queryByTestId("project-card-resolve")).toBeNull();
+    expect(screen.queryByTestId("project-card-remove")).toBeNull();
+  });
 });
