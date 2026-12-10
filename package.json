@@ -226,6 +226,7 @@
   "files": [
     "auth",
     "dist",
+    "front",
     "bin",
     "build",
     "config",

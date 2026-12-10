@@ -1385,8 +1385,8 @@ describe("static-server.mjs MARS web bridge (Docker arguments)", () => {
     expect(
       entrypoint.match(/^.*node \/opt\/agent-canvas\/static-server\.mjs/gm),
     ).toEqual([
-      'OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs',
-      '  MARS_WEB=0 OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY" node /opt/agent-canvas/static-server.mjs',
+      'SESSION_API_KEY="$EFFECTIVE_SESSION_KEY" node /opt/agent-canvas/static-server.mjs',
+      "  MARS_WEB=0 node /opt/agent-canvas/static-server.mjs",
     ]);
   });
 
@@ -1637,112 +1637,5 @@ describe("static-server.mjs loopback Host and Origin protection", () => {
     } finally {
       lanWarn.mockRestore();
     }
-  });
-
-  describe("with member sign-in", () => {
-    it("gives a member's token to the agent-server only, not to other upstreams", async () => {
-      vi.stubEnv("OH_CANVAS_AUTH", "members");
-      vi.stubEnv("OH_CANVAS_GUEST", "1");
-      vi.stubEnv("OH_CANVAS_SECRET_STORE", "memory");
-      vi.stubEnv(
-        "OH_CANVAS_AUTH_STATE_DIR",
-        mkdtempSync(path.join(tmpdir(), "static-auth-")),
-      );
-      const listen = async (server: Server) => {
-        await new Promise<void>((resolve) => {
-          server.listen(0, "127.0.0.1", resolve);
-        });
-        servers.push(server);
-        return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-      };
-      const seen: Record<string, string | undefined>[] = [];
-      const record = (req: IncomingMessage, upstream: string) =>
-        seen.push({
-          upstream,
-          url: req.url,
-          authorization: req.headers.authorization,
-          cookie: req.headers.cookie,
-        });
-      const start = async (name: string) => {
-        const upstream = createServer((req, res) => {
-          record(req, name);
-          res.end("ok");
-        });
-        const sockets = new WebSocketServer({ noServer: true });
-        upstream.on("upgrade", (req, socket, head) => {
-          record(req, name);
-          sockets.handleUpgrade(req, socket, head, (client) => client.close());
-        });
-        return listen(upstream);
-      };
-      const agentServer = await start("agent-server");
-      const editor = await start("editor");
-      const dir = mkdtempSync(path.join(tmpdir(), "agent-canvas-build-"));
-      tempDirs.push(dir);
-      writeFileSync(path.join(dir, "index.html"), "<html></html>");
-      // Sign-in needs a fixed origin, so the port is chosen up front.
-      const probe = createServer();
-      const port = Number(new URL(await listen(probe)).port);
-      await new Promise<void>((resolve) => {
-        servers.splice(servers.indexOf(probe), 1);
-        probe.close(() => resolve());
-      });
-      const canvas = await startStaticServer({
-        port,
-        host: "127.0.0.1",
-        dir,
-        routes: {
-          "/api": agentServer,
-          "/sockets": agentServer,
-          "/vscode": editor,
-        },
-      });
-      servers.push(canvas);
-      const origin = `http://127.0.0.1:${port}`;
-
-      const signIn = await fetch(`${origin}/auth/guest`, {
-        method: "POST",
-        headers: { Origin: origin, "X-OH-Auth": "1" },
-        redirect: "manual",
-      });
-      const session = signIn.headers.getSetCookie()[0].split(";")[0];
-      const headers = { Cookie: session, Origin: origin };
-      // The static server is under test here, not an agent-server API call.
-      // eslint-disable-next-line local/no-direct-agent-server-fetch
-      await fetch(`${origin}/api/member-route-check`, { headers });
-      await fetch(`${origin}/vscode/`, { headers });
-      const open = (url: string) =>
-        new Promise<void>((resolve) => {
-          const client = new WebSocket(url, { headers });
-          client.on("close", () => resolve());
-          client.on("error", () => resolve());
-        });
-      await open(`${origin.replace("http", "ws")}/sockets/events/abc`);
-      await open(`${origin.replace("http", "ws")}/vscode/socket`);
-
-      const bearer = expect.stringMatching(/^Bearer /);
-      expect(seen).toEqual([
-        expect.objectContaining({
-          upstream: "agent-server",
-          authorization: bearer,
-          cookie: undefined,
-        }),
-        expect.objectContaining({
-          upstream: "editor",
-          authorization: undefined,
-          cookie: undefined,
-        }),
-        expect.objectContaining({
-          upstream: "agent-server",
-          authorization: bearer,
-          cookie: undefined,
-        }),
-        expect.objectContaining({
-          upstream: "editor",
-          authorization: undefined,
-          cookie: undefined,
-        }),
-      ]);
-    });
   });
 });

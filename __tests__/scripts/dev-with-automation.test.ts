@@ -53,7 +53,6 @@ import {
   DEFAULT_AUTOMATION_REPO,
   DEFAULT_AUTOMATION_PACKAGE,
   DEFAULT_AUTOMATION_VERSION,
-  buildCanvasAuthEnv,
   buildMarsWebEnv,
 } from "../../scripts/dev-with-automation.mjs";
 import {
@@ -2026,24 +2025,6 @@ describe("backend logging defaults", () => {
     const env = buildAgentServerEnv(baseConfig(), { env: {}, verbose: true });
 
     expect(env.LOG_LEVEL).toBe("DEBUG");
-  });
-});
-
-describe("buildCanvasAuthEnv", () => {
-  it("runs member sign-in on the ingress with the stack's state and keys, and keeps the static child out", () => {
-    const config = {
-      sessionApiKey: "stack-key",
-      stateDir: "/home/me/.openhands/agent-canvas",
-      secretKey: "settings-key",
-    } as never;
-    expect(buildCanvasAuthEnv("ingress", config)).toEqual({
-      SESSION_API_KEY: "stack-key",
-      OH_CANVAS_AUTH_STATE_DIR: "/home/me/.openhands/agent-canvas",
-      OH_SECRET_KEY: "settings-key",
-    });
-    expect(buildCanvasAuthEnv("static", config)).toEqual({
-      OH_CANVAS_AUTH: "",
-    });
   });
 });
 

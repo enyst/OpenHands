@@ -24,45 +24,49 @@ function secretsBlock(): string {
   return entrypoint.slice(start, end);
 }
 
-describe("Docker sign-in secrets", () => {
-  it("starts the services with no sign-in secret and keeps the signing key for the static server", () => {
-    const script = [
-      "set -uo pipefail",
-      secretsBlock(),
-      // What a service started next (agent-server, automation) inherits.
-      "env | grep '^OH_CANVAS_' | sort",
-      'printf "kept=%s\\n" "$CANVAS_AUTH_SIGNING_KEY"',
-    ].join("\n");
+function runBlock(env: Record<string, string>) {
+  const script = [
+    "set -uo pipefail",
+    "log_error() { printf 'ERROR: %s\\n' \"$*\" >&2; }",
+    secretsBlock(),
+    // What a service started next (agent-server, automation) inherits.
+    "env | grep '^OH_CANVAS_' | sort",
+  ].join("\n");
+  return spawnSync("bash", ["-c", script], {
+    encoding: "utf-8",
+    env: { PATH: process.env.PATH ?? "", ...env },
+  });
+}
 
-    const result = spawnSync("bash", ["-c", script], {
-      encoding: "utf-8",
-      env: {
-        PATH: process.env.PATH ?? "",
-        OH_CANVAS_AUTH: "members",
-        OH_CANVAS_GITHUB_CLIENT_SECRET: "retired",
-        OH_CANVAS_GOOGLE_CLIENT_SECRET: "retired",
-        OH_CANVAS_AUTH_SIGNING_KEY: "{jwk}",
-      },
+describe("Docker sign-in secrets", () => {
+  it("drops retired sign-in secrets before any service starts", () => {
+    const result = runBlock({
+      OH_CANVAS_GITHUB_CLIENT_SECRET: "retired",
+      OH_CANVAS_GOOGLE_CLIENT_SECRET: "retired",
+      OH_CANVAS_AUTH_SIGNING_KEY: "{jwk}",
+      OH_CANVAS_PUBLIC_URL: "https://example.test",
     });
 
     expect(result.status).toBe(0);
     expect(result.stdout.trim().split("\n")).toEqual([
-      "OH_CANVAS_AUTH=members",
-      "kept={jwk}",
+      "OH_CANVAS_PUBLIC_URL=https://example.test",
     ]);
     // Before any setup utility runs: right after the defaults are loaded.
     expect(entrypoint.indexOf("# >>> canvas-auth-secrets")).toBeLessThan(
       entrypoint.indexOf('PORT="${PORT:-'),
     );
-    // Every static server (main and public-mode) issues tokens with that key.
-    const launches = entrypoint.match(
-      /^.*node \/opt\/agent-canvas\/static-server\.mjs/gm,
+  });
+
+  it("refuses member mode, which the image does not ship", () => {
+    const result = runBlock({
+      OH_CANVAS_AUTH: "members",
+      OH_CANVAS_AUTH_SIGNING_KEY: "{jwk}",
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(
+      "OH_CANVAS_AUTH=members is not supported in the Docker image",
     );
-    expect(launches).toHaveLength(2);
-    for (const line of launches ?? []) {
-      expect(line).toContain(
-        'OH_CANVAS_AUTH_SIGNING_KEY="$CANVAS_AUTH_SIGNING_KEY"',
-      );
-    }
   });
 });

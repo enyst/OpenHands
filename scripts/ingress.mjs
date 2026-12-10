@@ -30,8 +30,6 @@ import {
   isForeignLoopbackRequest,
   resolveBindHost,
 } from "./bind-host.mjs";
-import { AUTOMATION_PREFIX } from "../auth/automation-gate.mjs";
-import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "../auth/index.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {
   createProxyHandlers,
@@ -182,18 +180,10 @@ export function startIngress(config) {
   const route = createRouter(config.routes, config.defaultBackend);
   const proxy = createProxyHandlers({ label: `ingress:${config.port}` });
   const uninstallDiagnostics = proxy.installDiagnostics();
-  // Member sign-in (OH_CANVAS_AUTH=members); see auth/index.mjs.
-  // Mounted before the bridge: it takes the sign-in secrets out of this
-  // process's environment before anything runs a tool.
-  const auth = mountCanvasAuth({ host, port: config.port });
   // DigitalOcean Managed Agents for the browser: with MARS_WEB=1, host the MARS
   // bridge and proxies to sessions' tunnel listeners, behind the session key
   // (MARS_WEB_KEY; dev-with-automation passes the stack's key).
   const marsWeb = mountMarsWebBridge({ host });
-  const prefixedRoute = createRouter(config.routes);
-  // Only the agent-server gets a member's token: other routed upstreams (the
-  // editor on its own port, custom routes) get the request without it.
-  const agentServerBackend = prefixedRoute(AGENT_SERVER_ROUTE);
 
   const noReferrerPrefixes = config.noReferrerPrefixes ?? [];
 
@@ -204,10 +194,7 @@ export function startIngress(config) {
       return;
     }
     const url = req.url ?? "/";
-    if (auth?.handleHttp(req, res)) return;
     if (marsWeb?.handleHttp(req, res)) return;
-    // Pages come from the default backend (the dev server).
-    if (auth && !prefixedRoute(url) && auth.guardPage(req, res)) return;
     const backend = route(url);
 
     if (!backend) {
@@ -228,26 +215,10 @@ export function startIngress(config) {
       isServerInfoRequest(req) &&
       (req.method === "GET" || req.method === "HEAD")
     ) {
-      auth?.stripSessionCookie(req);
       proxyServerInfoRequest(req, res, backend, config.runtimeServicesInfo);
       return;
     }
 
-    if (auth && matchesPathPrefix(url, AUTOMATION_PREFIX)) {
-      if (auth.gateAutomation(req, res)) return;
-    } else if (
-      auth &&
-      backend === agentServerBackend &&
-      prefixedRoute(url) &&
-      auth.gateAgentServer(req, res)
-    ) {
-      // Other backend routes (not pages): a member's session became a token,
-      // or the request was refused.
-      return;
-    }
-
-    // No backend, the dev server included, gets the member session cookie.
-    auth?.stripSessionCookie(req);
     proxy.proxyHttp(req, res, backend);
   });
 
@@ -258,28 +229,13 @@ export function startIngress(config) {
       return;
     }
     if (marsWeb?.handleUpgrade(req, socket, head)) return;
-    // The automation service has no sockets; with members on, its gate
-    // cannot check one, so none passes.
-    if (auth && matchesPathPrefix(req.url ?? "/", AUTOMATION_PREFIX)) {
-      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-      return;
-    }
     const backend = route(req.url ?? "/");
 
     if (!backend) {
       socket.destroy();
       return;
     }
-    if (
-      auth &&
-      backend === agentServerBackend &&
-      prefixedRoute(req.url ?? "/") &&
-      auth.gateAgentServerUpgrade(req, socket)
-    ) {
-      return;
-    }
 
-    auth?.stripSessionCookie(req);
     proxy.proxyWebSocket(req, socket, head, backend);
   });
 
@@ -298,7 +254,6 @@ export function startIngress(config) {
   server.on("close", uninstallDiagnostics);
   server.on("close", () => {
     void marsWeb?.dispose().catch(() => {});
-    auth?.dispose();
   });
 
   server.listen(config.port, host, () => {

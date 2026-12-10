@@ -75,6 +75,13 @@ import {
 } from "./dev-with-automation.mjs";
 import { applySessionKeyPolicy, bindHostArgs } from "./bind-host.mjs";
 import { takeAuthSecrets, withoutAuthSecrets } from "../auth/secrets.mjs";
+import {
+  agentServerMemberEnv,
+  entryScript,
+  frontEnv,
+  membersOn,
+  pagesHost,
+} from "../front/launch.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -250,7 +257,7 @@ function spawnService(name, command, args, options = {}) {
     getProcessTreeSpawnOptions({
       stdio: ["ignore", "pipe", "pipe"],
       // No auth secret is inherited; only what a service is given explicitly
-      // (the ingress: the signing-key override) reaches it.
+      // (the front: the signing-key override) reaches it.
       env: { ...withoutAuthSecrets(process.env), ...options.env },
       cwd: options.cwd,
     }),
@@ -361,6 +368,7 @@ function startAgentServer(config) {
       verbose: config.verbose,
     }),
     ...buildAgentServerAutomationEnv(config),
+    ...agentServerMemberEnv(config),
   };
 
   spawnService(
@@ -369,7 +377,8 @@ function startAgentServer(config) {
     [
       ...agentServerCmd.args,
       "--host",
-      "0.0.0.0",
+      // With members on, only the front may reach it.
+      membersOn() ? "127.0.0.1" : "0.0.0.0",
       "--port",
       String(config.agentServerPort),
     ],
@@ -416,7 +425,7 @@ function startAutomationBackend(config) {
     [
       ...automationCmd.args,
       "--host",
-      "0.0.0.0",
+      membersOn() ? "127.0.0.1" : "0.0.0.0",
       "--port",
       config.autoBackendPort.toString(),
       // Uvicorn's own level; see uvicornLogLevel. Uvicorn rejects the Python
@@ -452,20 +461,6 @@ export function buildMarsWebEnv(role, config) {
     : { MARS_WEB: "0" };
 }
 
-/**
- * Member sign-in (auth/index.mjs) runs in the server people reach: the
- * ingress here. The static server behind it is told to stay out, so one
- * process owns sign-in attempts and the signing key.
- */
-export function buildCanvasAuthEnv(role, config) {
-  if (role === "static") return { OH_CANVAS_AUTH: "" };
-  return {
-    ...(config.sessionApiKey ? { SESSION_API_KEY: config.sessionApiKey } : {}),
-    ...(config.stateDir ? { OH_CANVAS_AUTH_STATE_DIR: config.stateDir } : {}),
-    ...(config.secretKey ? { OH_SECRET_KEY: config.secretKey } : {}),
-  };
-}
-
 function startStaticServer(config) {
   // Reuse `vitePort` as the upstream port name so the ingress route table
   // below stays identical to dev-with-automation.mjs.
@@ -497,7 +492,8 @@ function startStaticServer(config) {
       join(config.canvasPath, "build"),
       "--port",
       String(config.vitePort),
-      ...bindHostArgs(config.bindHost),
+      // With members on, only the front is reachable from outside.
+      ...bindHostArgs(pagesHost(config.bindHost)),
       ...(process.env.VITE_BASE_PATH
         ? ["--base-path", process.env.VITE_BASE_PATH]
         : []),
@@ -520,7 +516,6 @@ function startStaticServer(config) {
       // Clear an inherited key if policy forbids injecting it.
       env: {
         ...buildMarsWebEnv("static", config),
-        ...buildCanvasAuthEnv("static", config),
         SESSION_API_KEY: keyPolicy.sessionApiKey || "",
       },
     },
@@ -530,7 +525,8 @@ function startStaticServer(config) {
 function startIngress(config) {
   logService("ingress", `Starting on port ${config.ingressPort}...`, c.yellow);
 
-  const ingressScript = join(projectRoot, "scripts", "ingress.mjs");
+  // With member sign-in on, the front (front/server.mjs) takes this place.
+  const ingressScript = entryScript(projectRoot);
   const runtimeServicesInfo = JSON.stringify(
     buildAutomationRuntimeServicesInfo({
       ...config,
@@ -551,16 +547,14 @@ function startIngress(config) {
       ...buildLocalServiceRouteArgs(config),
       ...getNoReferrerPrefixArgs(config),
       "--default",
-      `http://localhost:${config.vitePort}`,
+      `http://${pagesHost("localhost")}:${config.vitePort}`,
     ],
     {
       cwd: projectRoot,
       color: c.yellow,
-      env: {
-        ...buildMarsWebEnv("ingress", config),
-        ...buildCanvasAuthEnv("ingress", config),
-        ...canvasAuthSecrets,
-      },
+      env: membersOn()
+        ? frontEnv(config, canvasAuthSecrets)
+        : buildMarsWebEnv("ingress", config),
     },
   );
 }
@@ -641,7 +635,7 @@ function printBanner(config) {
 // Main
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** What only the ingress (member sign-in) is given back; set in main(). */
+/** What only the front (member sign-in) is given back; set in main(). */
 let canvasAuthSecrets = {};
 
 async function main() {

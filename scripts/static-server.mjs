@@ -39,8 +39,6 @@ import {
   DEFAULT_BIND_HOST,
   isForeignLoopbackRequest,
 } from "./bind-host.mjs";
-import { AUTOMATION_PREFIX } from "../auth/automation-gate.mjs";
-import { AGENT_SERVER_ROUTE, mountCanvasAuth } from "../auth/index.mjs";
 import { resolveFeaturePolicy } from "./feature-policy.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
 import {
@@ -157,7 +155,7 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
         break;
       case "--vscode-base-path": {
         const prefix = argv[++i];
-        if (!prefix?.startsWith("/")) {
+        if (!prefix || !prefix.startsWith("/")) {
           throw new Error(
             `--vscode-base-path value must start with '/': ${prefix ?? "(empty)"}`,
           );
@@ -177,7 +175,7 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
         break;
       case "--reject-prefix": {
         const prefix = argv[++i];
-        if (!prefix?.startsWith("/")) {
+        if (!prefix || !prefix.startsWith("/")) {
           throw new Error(
             `--reject-prefix value must start with '/': ${prefix ?? "(empty)"}`,
           );
@@ -187,7 +185,7 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
       }
       case "--no-referrer-prefix": {
         const prefix = argv[++i];
-        if (!prefix?.startsWith("/")) {
+        if (!prefix || !prefix.startsWith("/")) {
           throw new Error(
             `--no-referrer-prefix value must start with '/': ${prefix ?? "(empty)"}`,
           );
@@ -705,9 +703,6 @@ async function handleStatic(
 export function startStaticServer(config) {
   const host = config.host || DEFAULT_BIND_HOST;
   const route = createRouter(config.routes);
-  // Only the agent-server gets a member's token: other routed upstreams (the
-  // editor on its own port, custom routes) get the request without it.
-  const agentServerBackend = route(AGENT_SERVER_ROUTE);
   const proxy = createProxyHandlers({ label: `static:${config.port}` });
   const dirAbs = resolve(config.dir);
   const policy = applySessionKeyPolicy({
@@ -732,16 +727,6 @@ export function startStaticServer(config) {
   const staticMiddleware = createStaticMiddleware(dirAbs);
 
   const uninstallDiagnostics = proxy.installDiagnostics();
-  // Member sign-in (OH_CANVAS_AUTH=members): /auth/*, a sign-in gate on page
-  // navigations, and the role check in front of the automation service.
-  // Mounted first: it takes the sign-in secrets out of this process's
-  // environment before anything (the bridge's keyring probe) runs a tool.
-  const auth = mountCanvasAuth({
-    host,
-    port: config.port,
-    basePath,
-    sessionApiKey: config.sessionApiKey || null,
-  });
   // DigitalOcean Managed Agents for the browser: with MARS_WEB=1, host the MARS
   // bridge and proxies to sessions' tunnel listeners, behind the session key
   // (see mars-web-bridge.mjs). Deliberately `config.sessionApiKey`, not
@@ -762,19 +747,9 @@ export function startStaticServer(config) {
       return;
     }
     const url = req.url ?? "/";
-    if (auth?.handleHttp(req, res)) return;
     if (marsWeb?.handleHttp(req, res)) return;
     const backend = route(url);
     if (backend) {
-      if (auth && matchesPathPrefix(url, AUTOMATION_PREFIX)) {
-        if (auth.gateAutomation(req, res)) return;
-      } else if (
-        backend === agentServerBackend &&
-        auth?.gateAgentServer(req, res)
-      ) {
-        // A member's session became a token, or the request was refused.
-        return;
-      }
       // The editor is advertised as `<origin><prefix>/?tkn=<token>`, and that
       // token is agent-server's session key. The workbench loads webviews,
       // previews and extension content from that document, so without this a
@@ -782,8 +757,6 @@ export function startStaticServer(config) {
       if (matchesAnyPrefix(url, noReferrerPrefixes)) {
         res.setHeader("Referrer-Policy", "no-referrer");
       }
-      // No backend gets the member session cookie.
-      auth?.stripSessionCookie(req);
       if (
         config.runtimeServicesInfo &&
         isServerInfoRequest(req) &&
@@ -795,7 +768,6 @@ export function startStaticServer(config) {
       proxy.proxyHttp(req, res, backend);
       return;
     }
-    if (auth?.guardPage(req, res)) return;
     handleStatic(
       req,
       res,
@@ -819,21 +791,8 @@ export function startStaticServer(config) {
       return;
     }
     if (marsWeb?.handleUpgrade(req, socket, head)) return;
-    // The automation service has no sockets; with members on, its gate
-    // cannot check one, so none passes.
-    if (auth && matchesPathPrefix(req.url ?? "/", AUTOMATION_PREFIX)) {
-      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-      return;
-    }
     const backend = route(req.url ?? "/");
     if (backend) {
-      if (
-        backend === agentServerBackend &&
-        auth?.gateAgentServerUpgrade(req, socket)
-      ) {
-        return;
-      }
-      auth?.stripSessionCookie(req);
       proxy.proxyWebSocket(req, socket, head, backend);
       return;
     }
@@ -842,7 +801,6 @@ export function startStaticServer(config) {
   server.on("close", uninstallDiagnostics);
   server.on("close", () => {
     void marsWeb?.dispose().catch(() => {});
-    auth?.dispose();
   });
 
   return new Promise((resolveListen) => {
