@@ -34,7 +34,7 @@ import { conversationStateLabel } from "#/utils/project-conversation-state";
 import { cn } from "#/utils/utils";
 import type { SummarizedProjectConversation } from "#/api/model-roles-service/model-roles-service.api";
 import { HelperMark } from "#/components/features/intelligent-ui/helper-mark";
-import { useIntelligentUi, useModelRoles } from "#/hooks/query/use-model-roles";
+import { useHelperReady } from "#/hooks/query/use-model-roles";
 import { ProjectPanelGroup } from "#/components/features/projects/project-panel/project-panel-group";
 import {
   ATTENTION_LABEL,
@@ -50,12 +50,6 @@ import {
 } from "#/utils/project-board-group";
 
 type StateMark = BoardGroupId;
-
-interface HelperSummary {
-  text: string;
-  model: string | null | undefined;
-  costPerUse: number | null | undefined;
-}
 
 /** How much of the circle is filled: none, half, three quarters, or all. */
 const MARK_FILL: Record<StateMark, string | null> = {
@@ -239,8 +233,8 @@ function ConversationRow({
   isCurrent: boolean;
   fileCount: number;
   statuses: Map<string, PullRequestStatus>;
-  /** The Helper's line on what it last did, when a Helper is set. */
-  helperSummary: HelperSummary | null;
+  /** The Helper's line on what it last did, while the Helper is ready. */
+  helperSummary: string | null;
 }) {
   const { t } = useTranslation("openhands");
   const id = projectIdKey(conversation.conversation_id);
@@ -256,11 +250,12 @@ function ConversationRow({
       )}
     >
       {isCurrent ? (
-        // The open row's mark: the fill alone is too faint on some themes.
+        // The open row's mark: the fill alone is too faint on some themes, and a
+        // border (unlike a background) keeps its colour in forced-colors mode.
         <span
           aria-hidden
           data-testid="project-conversation-current-bar"
-          className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full bg-foreground"
+          className="absolute top-1.5 bottom-1.5 left-0 border-l-2 border-foreground"
         />
       ) : null}
       <NavigationLink
@@ -295,11 +290,9 @@ function ConversationRow({
               data-testid="project-conversation-summary"
               className="line-clamp-2 text-xs text-foreground/80"
             >
-              <HelperMark
-                model={helperSummary.model}
-                costPerUse={helperSummary.costPerUse}
-              />
-              {helperSummary.text}
+              {/* No producer is stored with a summary, so no model or price. */}
+              <HelperMark model={null} costPerUse={null} />
+              {helperSummary}
             </span>
           ) : null}
         </span>
@@ -343,9 +336,7 @@ export function ProjectConversationList({
   const { t } = useTranslation("openhands");
   const { data: board, isError } = useProjectConversations(projectId);
   const { data: artifacts } = useProjectArtifacts(projectId);
-  const intelligentUi = useIntelligentUi();
-  const { data: roles } = useModelRoles();
-  const helper = roles?.roles.find((role) => role.role === "helper");
+  const helperReady = useHelperReady();
   const current = conversationId ? projectIdKey(conversationId) : null;
   const pullRequests = React.useMemo(
     () =>
@@ -379,8 +370,8 @@ export function ProjectConversationList({
 
   const row = (conversation: ProjectConversation, title: string) => {
     const key = projectIdKey(conversation.conversation_id);
-    const summary = intelligentUi
-      ? (conversation as SummarizedProjectConversation).summary
+    const summary = helperReady
+      ? ((conversation as SummarizedProjectConversation).summary ?? null)
       : null;
     return (
       <ConversationRow
@@ -391,15 +382,7 @@ export function ProjectConversationList({
         isCurrent={key === current}
         fileCount={fileCounts.get(key) ?? 0}
         statuses={statuses}
-        helperSummary={
-          summary
-            ? {
-                text: summary,
-                model: helper?.model,
-                costPerUse: helper?.cost_per_use,
-              }
-            : null
-        }
+        helperSummary={summary}
       />
     );
   };
