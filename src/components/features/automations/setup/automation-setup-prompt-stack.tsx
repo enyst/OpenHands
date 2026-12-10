@@ -19,10 +19,7 @@ import { useGitRepositories } from "#/hooks/query/use-git-repositories";
 import { useSearchRepositories } from "#/hooks/query/use-search-repositories";
 import { useLlmProfiles } from "#/hooks/query/use-llm-profiles";
 import { useAgentProfiles } from "#/hooks/query/use-agent-profiles";
-import {
-  useIsProjectAgentProfile,
-  useIsProjectLlmProfile,
-} from "#/hooks/use-project-profiles";
+import { useIsProjectAgentProfile } from "#/hooks/use-project-profiles";
 import { useClickOutsideElement } from "#/hooks/use-click-outside-element";
 import { useCloseOnEscape } from "#/hooks/use-close-on-escape";
 import { useDebounce } from "#/hooks/use-debounce";
@@ -212,15 +209,9 @@ export function SetupModelPill({
 }) {
   const { t } = useTranslation("openhands");
   const { data, isLoading } = useLlmProfiles();
-  const isProjectLlmProfile = useIsProjectLlmProfile();
+  const profiles = data?.profiles ?? [];
   const activeProfileName = data?.active_profile ?? null;
   const pinnedProfileName = value.trim() || null;
-  // Projects' own LLM profiles stay out of the menu; one already pinned still
-  // shows.
-  const profiles = (data?.profiles ?? []).filter(
-    (profile) =>
-      profile.name === pinnedProfileName || !isProjectLlmProfile(profile),
-  );
   const label = lockedTo
     ? (lockedTo.llmProfile ??
       activeProfileName ??

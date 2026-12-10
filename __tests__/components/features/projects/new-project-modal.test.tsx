@@ -39,6 +39,9 @@ vi.mock("#/hooks/query/use-local-workspaces", () => ({
 }));
 vi.mock("#/hooks/query/use-experimental-features", () => ({
   useIsExperimentalFeatureEnabled: (key: string) => key === "projects",
+  useExperimentalFeatures: () => ({
+    data: [{ key: "projects", enabled: true }],
+  }),
 }));
 
 const PROJECT = { id: "aa", name: "Tools" } as Project;

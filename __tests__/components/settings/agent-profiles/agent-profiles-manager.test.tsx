@@ -56,9 +56,16 @@ vi.mock("#/hooks/use-can-manage-org-profiles", () => ({
   useCanManageOrgProfiles: () => canManage.value,
 }));
 
-const projects = vi.hoisted(() => ({ enabled: false }));
-vi.mock("#/hooks/query/use-projects", () => ({
-  useProjectsEnabled: () => projects.enabled,
+const projects = vi.hoisted(() => ({ enabled: false, loaded: true }));
+vi.mock("#/hooks/query/use-experimental-features", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("#/hooks/query/use-experimental-features")
+  >()),
+  useExperimentalFeatures: () => ({
+    data: projects.loaded
+      ? [{ key: "projects", enabled: projects.enabled }]
+      : undefined,
+  }),
 }));
 
 const mockProfiles: AgentProfileSummary[] = [
@@ -98,6 +105,7 @@ describe("AgentProfilesManager", () => {
   beforeEach(() => {
     canManage.value = true;
     projects.enabled = false;
+    projects.loaded = true;
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -281,8 +289,10 @@ describe("AgentProfilesManager", () => {
       const setActive = screen.getByTestId("agent-profile-set-active");
       if (enabled) {
         expect(setActive).toBeDisabled();
-        expect(setActive).toHaveAttribute(
-          "title",
+        // Shown as text too: a disabled item's tooltip is out of keyboard reach.
+        expect(
+          screen.getByTestId("agent-profile-set-active-reason"),
+        ).toHaveTextContent(
           "Projects runs its coordinator and workers with this profile",
         );
       } else {
@@ -290,6 +300,23 @@ describe("AgentProfilesManager", () => {
       }
     },
   );
+
+  it("keeps a project's profile from being activated before the switches load", async () => {
+    projects.loaded = false;
+    vi.mocked(AgentProfilesService.listProfiles).mockResolvedValue({
+      profiles: [
+        mockProfiles[0],
+        { ...mockProfiles[0], id: "id-worker", name: "project-worker" },
+      ],
+      active_agent_profile_id: "id-oh",
+    });
+
+    renderManager();
+    await screen.findByText("project-worker");
+    const user = userEvent.setup();
+    await user.click(screen.getAllByTestId("agent-profile-menu-trigger")[1]);
+    expect(screen.getByTestId("agent-profile-set-active")).toBeDisabled();
+  });
 
   it("opens the delete modal from the row menu", async () => {
     vi.mocked(AgentProfilesService.listProfiles).mockResolvedValue({

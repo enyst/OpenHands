@@ -9,7 +9,7 @@ import {
 } from "#/hooks/mutation/sync-agent-profiles";
 import { useAgentProfiles } from "#/hooks/query/use-agent-profiles";
 import { useAgentProfileAvailability } from "#/hooks/use-agent-profile-availability";
-import { useIsProjectLlmProfile } from "#/hooks/use-project-profiles";
+import { useIsJudgeLlmProfile } from "#/hooks/use-project-profiles";
 import type { ProfileInfo } from "@openhands/typescript-client";
 import { useOptionalConversationId } from "#/hooks/use-conversation-id";
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
@@ -250,13 +250,14 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
   const homeLlmProfile = useModelStore((s) => s.homeLlmProfile);
   const setHomeLlmProfile = useModelStore((s) => s.setHomeLlmProfile);
 
-  const isProjectLlmProfile = useIsProjectLlmProfile();
-  // Projects' own LLM profiles (the judge's) are neither offered nor matched
-  // by model: a copy of the conversation's LLM would otherwise name it.
-  const allProfiles = useMemo(
+  const allProfiles = data?.profiles ?? [];
+  // Projects' judge runs a copy of a conversation's LLM, so a conversation
+  // with no saved profile name would otherwise be named after the judge.
+  const isJudgeLlmProfile = useIsJudgeLlmProfile();
+  const namedByModel = useMemo(
     () =>
-      (data?.profiles ?? []).filter((profile) => !isProjectLlmProfile(profile)),
-    [data?.profiles, isProjectLlmProfile],
+      (data?.profiles ?? []).filter((profile) => !isJudgeLlmProfile(profile)),
+    [data?.profiles, isJudgeLlmProfile],
   );
   const profiles = useMemo(() => {
     if (!useConversationProfiles) {
@@ -275,7 +276,7 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
     }
 
     const activeProfile = profileForActiveLlm(
-      allProfiles,
+      namedByModel,
       conversation?.active_profile,
       conversation?.llm_model,
       data?.active_profile,
@@ -283,6 +284,7 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
     return activeProfile ? [activeProfile] : [];
   }, [
     allProfiles,
+    namedByModel,
     conversation?.active_profile,
     conversation?.llm_model,
     data?.active_profile,
@@ -394,7 +396,7 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
       if (stamped && stamped.model !== conversationModel) {
         const repaired =
           profiles.find((p) => p.model === conversationModel)?.name ??
-          allProfiles.find((p) => p.model === conversationModel)?.name ??
+          namedByModel.find((p) => p.model === conversationModel)?.name ??
           null;
         mergeStoredConversationMetadata(conversationId, {
           active_profile: repaired,
@@ -421,6 +423,7 @@ export function useChatInputLlmProfileState(): ChatInputLlmProfileState {
     stampedProfile,
     profiles,
     allProfiles,
+    namedByModel,
     isSwitching,
   ]);
 

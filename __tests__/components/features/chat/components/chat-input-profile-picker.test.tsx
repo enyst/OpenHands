@@ -9,8 +9,13 @@ const activateProfileMutate = vi.fn();
 const createConversationMutate = vi.fn();
 
 const projects = vi.hoisted(() => ({ enabled: false }));
-vi.mock("#/hooks/query/use-projects", () => ({
-  useProjectsEnabled: () => projects.enabled,
+vi.mock("#/hooks/query/use-experimental-features", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("#/hooks/query/use-experimental-features")
+  >()),
+  useExperimentalFeatures: () => ({
+    data: [{ key: "projects", enabled: projects.enabled }],
+  }),
 }));
 
 vi.mock("#/hooks/query/use-agent-profiles", () => ({

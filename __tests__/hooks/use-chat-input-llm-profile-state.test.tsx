@@ -107,8 +107,13 @@ vi.mock("#/api/cloud/settings-service.api", async (importOriginal) => ({
 }));
 
 const projects = vi.hoisted(() => ({ enabled: false }));
-vi.mock("#/hooks/query/use-projects", () => ({
-  useProjectsEnabled: () => projects.enabled,
+vi.mock("#/hooks/query/use-experimental-features", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("#/hooks/query/use-experimental-features")
+  >()),
+  useExperimentalFeatures: () => ({
+    data: [{ key: "projects", enabled: projects.enabled }],
+  }),
 }));
 
 // eslint-disable-next-line import/first
@@ -596,19 +601,15 @@ describe("useChatInputLlmProfileState", () => {
       projects.enabled = true;
       const { result } = renderState();
       expect(result.current.currentProfileName).toBe("gpt-6-luna");
-      expect(result.current.profiles.map((p) => p.name)).not.toContain(
-        "resolution_judge",
-      );
     });
 
-    it("leaves the judge's profile out of the home menu while Projects is on", () => {
+    it("still offers the judge's profile, a normal LLM profile, on the home menu", () => {
       projects.enabled = true;
       useOptionalConversationIdMock.mockReturnValue({ conversationId: null });
       const { result } = renderState();
-      expect(result.current.profiles.map((p) => p.name)).toEqual([
-        "Fast",
-        "Smart",
-      ]);
+      expect(result.current.profiles.map((p) => p.name)).toContain(
+        "resolution_judge",
+      );
     });
   });
 

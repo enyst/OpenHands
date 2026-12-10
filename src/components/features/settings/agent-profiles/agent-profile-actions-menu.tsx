@@ -150,8 +150,9 @@ export function AgentProfileActionsMenu({
     <div
       ref={menuRef}
       className={cn(
-        "absolute right-0 top-full z-10 mt-2 w-40 rounded-md border border-border-subtle bg-tertiary px-1 py-1 shadow-lg",
+        "absolute right-0 top-full z-10 mt-2 rounded-md border border-border-subtle bg-tertiary px-1 py-1 shadow-lg",
         dropdownMenuListClassName,
+        setActiveDisabledReason ? "w-60" : "w-40",
         isPortaled &&
           "!static !top-auto !bottom-auto !left-auto !right-auto !mt-0",
       )}
@@ -179,6 +180,16 @@ export function AgentProfileActionsMenu({
         title={setActiveDisabledReason}
         testId="agent-profile-set-active"
       />
+      {setActiveDisabledReason && (
+        // A disabled item takes no focus, so its tooltip is out of reach
+        // from the keyboard; the reason is shown as text instead.
+        <p
+          className="px-3 pb-1.5 text-xs text-muted"
+          data-testid="agent-profile-set-active-reason"
+        >
+          {setActiveDisabledReason}
+        </p>
+      )}
       <MenuItem
         index={2}
         icon={<DeleteIcon width={16} height={16} />}

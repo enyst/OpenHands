@@ -3,8 +3,19 @@ import { describe, expect, it, vi } from "vitest";
 import { AutomationAgentProfileSelector } from "./agent-profile-selector";
 
 const projects = vi.hoisted(() => ({ enabled: false }));
-vi.mock("#/hooks/query/use-projects", () => ({
-  useProjectsEnabled: () => projects.enabled,
+vi.mock("#/hooks/query/use-experimental-features", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("#/hooks/query/use-experimental-features")
+  >()),
+  useExperimentalFeatures: () => ({
+    data: [{ key: "projects", enabled: projects.enabled }],
+  }),
+}));
+vi.mock("#/contexts/active-backend-context", () => ({
+  useActiveBackend: () => ({
+    backend: { id: "b1", kind: "local" },
+    orgId: null,
+  }),
 }));
 vi.mock("#/hooks/query/use-agent-profiles", () => ({
   useAgentProfiles: () => ({
