@@ -884,6 +884,7 @@ describe("pages", () => {
     const html = await signIn.text();
     expect(html).toContain('lang="ar" dir="rtl"');
     expect(html).toContain("تسجيل الدخول باستخدام GitHub");
+    expect(html).toContain("تابع إلى مساحة العمل والمحادثات.");
 
     const callback = await fetch(`${host.origin}/auth/github/callback`, {
       headers,
@@ -909,6 +910,9 @@ describe("pages", () => {
     expect(response.headers.get("content-security-policy")).toContain(
       "script-src 'self'",
     );
+    expect(html).toContain('<svg class="brand" aria-hidden="true"');
+    expect(html).toContain("prefers-color-scheme: light");
+    expect(html).toContain("Continue to your workspace and conversations.");
     expect(html).toContain('data-provider="github"');
     expect(html).toContain('data-provider="google"');
     expect(html).not.toContain("<script>");

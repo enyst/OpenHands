@@ -82,6 +82,10 @@ import { I18nKey } from "#/i18n/declaration";
 import { hasConversationStarted } from "./components/resolve-picker-kind";
 import { ComposerDockedProvider } from "#/context/composer-docked-context";
 import { isContentEmpty } from "./utils/chat-input.utils";
+import { useConversationProjectId } from "#/hooks/query/use-conversation-project";
+import { useProject } from "#/hooks/query/use-projects";
+import { isArchivedProject } from "#/api/projects-service/projects-service.api";
+import { ArchivedProjectNotice } from "#/components/features/projects/archived-project-notice";
 
 // Ctrl/Cmd+Enter in a text field that holds text belongs to that field (the
 // composer sends it); an empty field or any other target builds the plan.
@@ -197,6 +201,13 @@ export function ChatInterface({
   const { data: activeConversation } = useActiveConversation();
   const sandboxStatus = activeConversation?.sandbox_status ?? null;
   const isArchivedConversation = useIsArchivedConversation();
+  // A conversation of an archived project says so, in place of the
+  // sandbox notice: its project is why it is read-only.
+  const { data: conversationProject } = useProject(useConversationProjectId());
+  const archivedProject =
+    conversationProject && isArchivedProject(conversationProject)
+      ? conversationProject
+      : null;
 
   // Block sending in a resumed conversation that has no usable LLM, and show
   // the same setup banner as the home screen so the dead end is explained.
@@ -959,7 +970,14 @@ export function ChatInterface({
               />
             ) : null}
 
-            {isArchivedConversation ? (
+            {isArchivedConversation && archivedProject ? (
+              <div className="mx-1">
+                <ArchivedProjectNotice
+                  projectName={archivedProject.name}
+                  inConversation
+                />
+              </div>
+            ) : isArchivedConversation ? (
               // Archived / sandbox-error: show a read-only notice in place of
               // the chat input. The conversation history above is still visible.
               <div
