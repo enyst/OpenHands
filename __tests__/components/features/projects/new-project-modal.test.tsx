@@ -17,7 +17,6 @@ import {
   setActiveSelection,
   setRegisteredBackends,
 } from "#/api/backend-registry/active-store";
-import { resolveNewConversationWorkspace } from "#/api/conversation-workspace";
 import * as toastHandlers from "#/utils/custom-toast-handlers";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 
@@ -101,12 +100,11 @@ describe("NewProjectModal", () => {
 
   afterEach(() => __resetActiveStoreForTests());
 
-  it("does not create on another backend after workspace resolution", async () => {
-    withConversationSettings({ confirmation_mode: false });
+  it("does not create on another backend after the settings arrive", async () => {
     let release!: (
-      value: Awaited<ReturnType<typeof resolveNewConversationWorkspace>>,
+      value: Awaited<ReturnType<typeof SettingsService.getSettings>>,
     ) => void;
-    vi.mocked(resolveNewConversationWorkspace).mockReturnValueOnce(
+    vi.spyOn(SettingsService, "getSettings").mockReturnValueOnce(
       new Promise((resolve) => {
         release = resolve;
       }),
@@ -130,11 +128,9 @@ describe("NewProjectModal", () => {
     await act(async () => {
       setActiveSelection({ backendId: BACKENDS[1].id });
       release({
-        workingDir: "/work/backend-a",
-        hooksProjectDir: null,
-        isolated: false,
-        runtimeSelectable: false,
-      });
+        ...DEFAULT_SETTINGS,
+        conversation_settings: { confirmation_mode: false },
+      } as Awaited<ReturnType<typeof SettingsService.getSettings>>);
     });
 
     await waitFor(() => expect(reportError).toHaveBeenCalledOnce());
@@ -199,9 +195,8 @@ describe("NewProjectModal", () => {
       max_iterations: 80,
     });
 
+    // No folder picked: the server makes the project's own.
     expect(await createProject()).toEqual({
-      working_dir: "/work/new",
-      new_working_dir: true,
       title: "Tools",
       confirmation_policy: { kind: "AlwaysConfirm" },
       max_iterations: 80,
@@ -353,9 +348,8 @@ describe("NewProjectModal", () => {
       await userEvent.click(screen.getByTestId("new-project-create"));
 
       await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-      expect(create.mock.calls[0][0].coordinator?.working_dir).toBe(
-        "/work/new",
-      );
+      // A new folder: the server makes it.
+      expect(create.mock.calls[0][0].coordinator?.working_dir).toBeUndefined();
     });
 
     it("starts the project from the picked conversation and opens its coordinator", async () => {
@@ -375,7 +369,6 @@ describe("NewProjectModal", () => {
         name: SOURCE.title,
         coordinator: {
           working_dir: "/work/notes",
-          new_working_dir: false,
           title: SOURCE.title,
         },
       });
@@ -409,9 +402,7 @@ describe("NewProjectModal", () => {
       await userEvent.click(screen.getByTestId("new-project-create"));
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
-      expect(create.mock.calls[0][0].coordinator?.working_dir).toBe(
-        "/work/new",
-      );
+      expect(create.mock.calls[0][0].coordinator?.working_dir).toBeUndefined();
       expect(send).not.toHaveBeenCalled();
     });
   });

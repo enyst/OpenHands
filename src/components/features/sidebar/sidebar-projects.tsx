@@ -14,6 +14,7 @@ import {
 } from "#/components/features/projects/edit-project-modal";
 import {
   isArchivedProject,
+  supportsProjectEndings,
   projectIdKey,
   type Project,
 } from "#/api/projects-service/projects-service.api";
@@ -77,7 +78,8 @@ function ProjectMenu({
 }: {
   style: React.CSSProperties;
   onBoard: () => void;
-  onRename: () => void;
+  /** Unset for an archived project, which is read-only. */
+  onRename?: () => void;
   /** Unset for a project archived already. */
   onArchive?: () => void;
   onDelete: () => void;
@@ -108,12 +110,14 @@ function ProjectMenu({
         >
           {t(I18nKey.PROJECTS$BOARD)}
         </ContextMenuListItem>
-        <ContextMenuListItem
-          testId="sidebar-project-rename"
-          onClick={run(onRename)}
-        >
-          {t(I18nKey.BUTTON$RENAME)}
-        </ContextMenuListItem>
+        {onRename ? (
+          <ContextMenuListItem
+            testId="sidebar-project-rename"
+            onClick={run(onRename)}
+          >
+            {t(I18nKey.BUTTON$RENAME)}
+          </ContextMenuListItem>
+        ) : null}
         {onArchive ? (
           <ContextMenuListItem
             testId="sidebar-project-archive"
@@ -304,9 +308,14 @@ function ProjectList({
             onNavigate?.();
             navigate(projectPath(menu.project.id));
           }}
-          onRename={() => setEditing({ project: menu.project })}
-          onArchive={
+          onRename={
             isArchivedProject(menu.project)
+              ? undefined
+              : () => setEditing({ project: menu.project })
+          }
+          onArchive={
+            isArchivedProject(menu.project) ||
+            !supportsProjectEndings(menu.project)
               ? undefined
               : () =>
                   setEditing({ project: menu.project, confirming: "archive" })

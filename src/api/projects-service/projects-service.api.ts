@@ -45,6 +45,14 @@ export type Project = ClientProject & {
 
 export const isArchivedProject = (project: Pick<Project, "archived_at">) =>
   !!project.archived_at;
+/**
+ * Whether the server can archive this project and deletes its conversations
+ * with it: such a server always sends `archived_at`, null while the project
+ * is open. An older server sends no such field, and its Delete keeps the
+ * conversations.
+ */
+export const supportsProjectEndings = (project: Project) =>
+  "archived_at" in project;
 export type {
   ProjectArtifact,
   ProjectAttention,
@@ -63,16 +71,16 @@ export type {
 export type CreateProjectInput = Omit<CreateProjectRequest, "coordinator"> & {
   coordinator?: Omit<
     NewProjectCoordinator,
-    "confirmation_policy" | "security_analyzer"
+    "confirmation_policy" | "security_analyzer" | "working_dir"
   > & {
     confirmation_policy?: Record<string, unknown>;
     security_analyzer?: Record<string, unknown>;
     /**
-     * Whether `working_dir` is a new folder made for the project, which
-     * archiving the project removes.
+     * A folder the user picked. Unset, the server makes one for the project,
+     * which archiving the project removes.
      * TODO: from the client's type after an SDK release with it.
      */
-    new_working_dir?: boolean;
+    working_dir?: string;
   };
 };
 
@@ -99,8 +107,18 @@ class ProjectsService {
   }
 
   /** Delete a project with its conversations, files and memory. */
+  /**
+   * Delete a project with its conversations, files and memory.
+   * `with_conversations=true` says the user was told the conversations go
+   * too; an older server ignores it and keeps them.
+   * TODO: use `ProjectsClient.deleteProject` after an SDK release that sends it.
+   */
   static async deleteProject(projectId: string): Promise<void> {
-    await client().deleteProject(projectId);
+    const http = new HttpClient(getAgentServerHttpClientOptions());
+    await http.delete(
+      `/api/projects/${encodeURIComponent(projectIdKey(projectId))}`,
+      { params: { with_conversations: true } },
+    );
   }
 
   /**

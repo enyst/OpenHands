@@ -11,6 +11,7 @@ import { BrandButton } from "#/components/features/settings/brand-button";
 import { I18nKey } from "#/i18n/declaration";
 import ProjectsService, {
   isArchivedProject,
+  supportsProjectEndings,
   type Project,
 } from "#/api/projects-service/projects-service.api";
 import { useActiveBackend } from "#/contexts/active-backend-context";
@@ -99,8 +100,11 @@ export function EditProjectModal({
   });
 
   const busy = save.isPending || end.isPending;
-  const canSave = name.trim().length > 0 && !busy;
+  // An archived project is read-only: no rename, no new goal.
   const archived = isArchivedProject(project);
+  const canSave = name.trim().length > 0 && !busy && !archived;
+  // An older server can't archive, and its Delete keeps the conversations.
+  const endings = supportsProjectEndings(project);
 
   if (confirming) {
     const deleting = confirming === "delete";
@@ -108,7 +112,9 @@ export function EditProjectModal({
       <ConfirmationModal
         text={t(
           deleting
-            ? I18nKey.PROJECTS$DELETE_CONFIRM
+            ? endings
+              ? I18nKey.PROJECTS$DELETE_CONFIRM
+              : I18nKey.PROJECTS$DELETE_KEEPS_CONVERSATIONS_CONFIRM
             : I18nKey.PROJECTS$ARCHIVE_CONFIRM,
           { name: project.name, count: count ?? "…" },
         )}
@@ -147,6 +153,7 @@ export function EditProjectModal({
               value={name}
               maxLength={256}
               required
+              readOnly={archived}
               onChange={(event) => setName(event.target.value)}
             />
           </label>
@@ -160,12 +167,13 @@ export function EditProjectModal({
               )}
               value={goal}
               maxLength={4096}
+              readOnly={archived}
               onChange={(event) => setGoal(event.target.value)}
             />
           </label>
           <div className="flex flex-wrap justify-between gap-2">
             <span className="flex gap-2">
-              {archived ? null : (
+              {archived || !endings ? null : (
                 <BrandButton
                   testId="edit-project-archive"
                   type="button"
@@ -190,15 +198,17 @@ export function EditProjectModal({
               <BrandButton type="button" variant="secondary" onClick={onClose}>
                 {t(I18nKey.BUTTON$CANCEL)}
               </BrandButton>
-              <BrandButton
-                testId="edit-project-save"
-                type="submit"
-                variant="primary"
-                isDisabled={!canSave}
-                aria-busy={save.isPending}
-              >
-                {t(I18nKey.BUTTON$SAVE)}
-              </BrandButton>
+              {archived ? null : (
+                <BrandButton
+                  testId="edit-project-save"
+                  type="submit"
+                  variant="primary"
+                  isDisabled={!canSave}
+                  aria-busy={save.isPending}
+                >
+                  {t(I18nKey.BUTTON$SAVE)}
+                </BrandButton>
+              )}
             </span>
           </div>
         </form>

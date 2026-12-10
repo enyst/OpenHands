@@ -454,5 +454,10 @@ describe("ProjectPage", () => {
     );
     expect(screen.queryByTestId("project-card-resolve")).toBeNull();
     expect(screen.queryByTestId("project-card-remove")).toBeNull();
+    // Its name and goal stay as they are.
+    await userEvent.click(screen.getByTestId("project-edit"));
+    expect(screen.getByTestId("edit-project-name")).toHaveAttribute("readonly");
+    expect(screen.queryByTestId("edit-project-save")).toBeNull();
+    expect(screen.queryByTestId("edit-project-archive")).toBeNull();
   });
 });

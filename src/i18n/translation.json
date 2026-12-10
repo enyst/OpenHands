@@ -46295,6 +46295,24 @@
     "ca": "Vols suprimir «{{name}}» amb les converses ({{count}}), els fitxers i la memòria? No es pot desfer.",
     "id": "Hapus \"{{name}}\" beserta percakapannya ({{count}}), berkas, dan memorinya? Ini tidak bisa dibatalkan."
   },
+  "PROJECTS$DELETE_KEEPS_CONVERSATIONS_CONFIRM": {
+    "en": "Delete \"{{name}}\"? Its files and memory are deleted. Its conversations are kept.",
+    "ja": "「{{name}}」を削除しますか？ファイルとメモリは削除され、会話は残ります。",
+    "zh-CN": "要删除“{{name}}”吗？它的文件和记忆会被删除，对话会保留。",
+    "zh-TW": "要刪除「{{name}}」嗎？它的檔案和記憶會被刪除，對話會保留。",
+    "ko-KR": "\"{{name}}\"을(를) 삭제할까요? 파일과 메모리는 삭제되고 대화는 유지됩니다.",
+    "no": "Slette «{{name}}»? Filene og minnet slettes. Samtalene beholdes.",
+    "it": "Eliminare «{{name}}»? I file e la memoria vengono eliminati. Le conversazioni vengono conservate.",
+    "pt": "Excluir \"{{name}}\"? Os arquivos e a memória são excluídos. As conversas são mantidas.",
+    "es": "¿Eliminar «{{name}}»? Sus archivos y su memoria se eliminan. Sus conversaciones se conservan.",
+    "ar": "هل تريد حذف «{{name}}»؟ ستُحذف ملفاته وذاكرته، وتبقى محادثاته.",
+    "fr": "Supprimer « {{name}} » ? Ses fichiers et sa mémoire sont supprimés. Ses conversations sont conservées.",
+    "tr": "\"{{name}}\" silinsin mi? Dosyaları ve belleği silinir. Konuşmaları korunur.",
+    "de": "„{{name}}“ löschen? Dateien und Gedächtnis werden gelöscht. Die Unterhaltungen bleiben erhalten.",
+    "uk": "Видалити «{{name}}»? Його файли й пам'ять буде видалено. Розмови залишаться.",
+    "ca": "Vols suprimir «{{name}}»? Se'n suprimeixen els fitxers i la memòria. Les converses es conserven.",
+    "id": "Hapus \"{{name}}\"? Berkas dan memorinya dihapus. Percakapannya tetap disimpan."
+  },
   "PROJECTS$MEMORY": {
     "en": "Memory",
     "ja": "メモリ",

@@ -31,6 +31,7 @@ const project = (
   worker_agent_profile_id: null,
   created_at: OLD,
   updated_at: OLD,
+  archived_at: null,
 });
 
 let nextId = 0;
@@ -256,6 +257,28 @@ describe("Projects in the sidebar", () => {
     fireEvent.contextMenu(row);
     expect(screen.getByTestId("sidebar-project-delete")).toBeInTheDocument();
     expect(screen.queryByTestId("sidebar-project-archive")).toBeNull();
+    // Read-only: no rename either.
+    expect(screen.queryByTestId("sidebar-project-rename")).toBeNull();
+  });
+
+  it("with a server that can't archive, Delete says the conversations stay", async () => {
+    const { archived_at: _, ...older } = project(QUIET, "Quiet");
+    vi.spyOn(ProjectsService, "listProjects").mockResolvedValue([older]);
+    vi.spyOn(ProjectsService, "listConversations").mockResolvedValue({
+      project_id: QUIET,
+      coordinator: null,
+      conversations: [],
+    });
+    renderSidebar();
+
+    fireEvent.contextMenu(await screen.findByTestId("sidebar-project"));
+    expect(screen.queryByTestId("sidebar-project-archive")).toBeNull();
+    await userEvent.click(screen.getByTestId("sidebar-project-delete"));
+    expect(
+      await screen.findByText((text) =>
+        text.startsWith(I18nKey.PROJECTS$DELETE_KEEPS_CONVERSATIONS_CONFIRM),
+      ),
+    ).toBeInTheDocument();
   });
 
   it("in the collapsed rail, the Projects icon shows them in a popover", async () => {
