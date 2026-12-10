@@ -1,47 +1,29 @@
-import { useTranslation } from "react-i18next";
-import { I18nKey } from "#/i18n/declaration";
+import { useEffect } from "react";
 import { useSuggestedReplies } from "#/hooks/query/use-model-roles";
-import { HelperMark } from "./helper-mark";
+import { useComposerSuggestionStore } from "#/stores/composer-suggestion-store";
 
 /**
- * Up to three replies the helper model suggests under the composer once the
- * agent waits for the user. A tap puts the reply in the composer to send or
- * edit; nothing is sent for the user.
+ * Asks the helper model for a next message once the agent waits for the
+ * user and hands the first one to the composer, which shows it as ghost
+ * text; Tab takes it into the input. Nothing is sent for the user.
  */
 export function SuggestedReplies({
   conversationId,
   lastEventId,
   waiting,
-  onPick,
 }: {
   conversationId: string | undefined;
   lastEventId: string | undefined;
   waiting: boolean;
-  onPick: (reply: string) => void;
 }) {
-  const { t } = useTranslation("openhands");
   const { data } = useSuggestedReplies(conversationId, lastEventId, waiting);
-  if (!waiting || !data?.replies.length) return null;
+  const setSuggestion = useComposerSuggestionStore((s) => s.setSuggestion);
+  const suggestion = waiting ? (data?.replies[0] ?? null) : null;
 
-  return (
-    <div
-      data-testid="suggested-replies"
-      role="group"
-      aria-label={t(I18nKey.INTELLIGENT_UI$SUGGESTED_REPLIES)}
-      className="mx-1 mb-2 flex flex-wrap gap-2"
-    >
-      {data.replies.map((reply) => (
-        <button
-          key={reply}
-          type="button"
-          data-testid="suggested-reply"
-          onClick={() => onPick(reply)}
-          className="rounded-full border border-dashed border-border bg-background px-3 py-1 text-xs text-foreground hover:border-foreground"
-        >
-          <HelperMark model={data.model} costPerUse={data.cost_per_use} />
-          {reply}
-        </button>
-      ))}
-    </div>
-  );
+  useEffect(() => {
+    setSuggestion(suggestion);
+  }, [suggestion, setSuggestion]);
+  useEffect(() => () => setSuggestion(null), [setSuggestion]);
+
+  return null;
 }

@@ -956,7 +956,6 @@ export function ChatInterface({
                   curAgentState === AgentState.FINISHED ||
                   curAgentState === AgentState.AWAITING_USER_INPUT
                 }
-                onPick={(reply) => setMessageToSend(reply)}
               />
             ) : null}
 

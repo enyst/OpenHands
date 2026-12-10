@@ -5,6 +5,7 @@ import { renderWithProviders } from "test-utils";
 import ExperimentalSettingsScreen from "#/routes/experimental-settings";
 import ModelRolesSettingsScreen from "#/routes/model-roles-settings";
 import { SuggestedReplies } from "#/components/features/intelligent-ui/suggested-replies";
+import { CustomChatInput } from "#/components/features/chat/custom-chat-input";
 import { ProjectBoard } from "#/components/features/projects/project-board";
 import { experimentalFeaturesService } from "#/api/experimental-features-service/experimental-features-service.api";
 import {
@@ -20,6 +21,8 @@ vi.mock("#/contexts/active-backend-context", () => ({
     orgId: null,
   }),
 }));
+
+const PLACEHOLDER = "What next?";
 
 const feature = (enabled: boolean) => ({
   key: "intelligent_ui",
@@ -154,7 +157,7 @@ describe("Intelligent interface", () => {
     );
   });
 
-  it("puts a suggested reply in the composer, only while the agent waits", async () => {
+  it("shows the suggested reply as ghost text that Tab takes into the empty input", async () => {
     turnOn();
     const suggest = vi
       .spyOn(modelRolesService, "suggestedReplies")
@@ -165,40 +168,47 @@ describe("Intelligent interface", () => {
         model: "deepseek/deepseek-chat",
         cost_per_use: 0.0002,
       });
-    const onPick = vi.fn();
+    const onSubmit = vi.fn();
     const user = userEvent.setup();
-
-    const { rerender } = renderWithProviders(
-      <SuggestedReplies
-        conversationId="c1"
-        lastEventId="e1"
-        waiting={false}
-        onPick={onPick}
-      />,
+    const view = (waiting: boolean) => (
+      <>
+        <SuggestedReplies
+          conversationId="c1"
+          lastEventId="e1"
+          waiting={waiting}
+        />
+        <CustomChatInput onSubmit={onSubmit} placeholder={PLACEHOLDER} />
+      </>
     );
+
+    const { rerender } = renderWithProviders(view(false));
+    const input = screen.getByTestId("chat-input");
     expect(suggest).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute("data-placeholder", PLACEHOLDER);
 
-    rerender(
-      <SuggestedReplies
-        conversationId="c1"
-        lastEventId="e1"
-        waiting
-        onPick={onPick}
-      />,
-    );
-    const chips = await screen.findAllByTestId("suggested-reply");
-    expect(chips.map((c) => c.textContent)).toEqual([
-      "✦Ship it",
-      "✦Show me the diff",
-    ]);
-    // The mark says who made the replies (the key stands for its text here).
-    expect(screen.getAllByTestId("helper-mark")[0]).toHaveAttribute(
-      "title",
-      "INTELLIGENT_UI$MADE_BY",
+    rerender(view(true));
+    // Only the first reply shows; the key stands for "Tab to use" here.
+    await waitFor(() =>
+      expect(input).toHaveAttribute(
+        "data-placeholder",
+        "✦ Ship it   INTELLIGENT_UI$TAB_TO_USE",
+      ),
     );
 
-    await user.click(chips[1]);
-    expect(onPick).toHaveBeenCalledWith("Show me the diff");
+    input.focus();
+    await user.keyboard("{Tab}");
+    expect(input.textContent).toBe("Ship it");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Typed text is never replaced: Tab only takes the suggestion when empty.
+    await user.keyboard(" now");
+    await user.keyboard("{Tab}");
+    expect(input.textContent).toBe("Ship it now");
+
+    rerender(view(false));
+    await waitFor(() =>
+      expect(input).toHaveAttribute("data-placeholder", PLACEHOLDER),
+    );
   });
 
   it("shows the helper's summary on a board card only with the feature on", async () => {

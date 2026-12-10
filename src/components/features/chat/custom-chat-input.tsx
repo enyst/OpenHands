@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useChatInputLogic } from "#/hooks/chat/use-chat-input-logic";
 import { useFileHandling } from "#/hooks/chat/use-file-handling";
 import { useGripResize } from "#/hooks/chat/use-grip-resize";
@@ -10,6 +11,10 @@ import { ChatInputGrip } from "./components/chat-input-grip";
 import { ChatInputContainer } from "./components/chat-input-container";
 import { HiddenFileInput } from "./components/hidden-file-input";
 import { useConversationStore } from "#/stores/conversation-store";
+import { useComposerSuggestionStore } from "#/stores/composer-suggestion-store";
+import { I18nKey } from "#/i18n/declaration";
+import { HELPER_MARK } from "#/components/features/intelligent-ui/helper-mark";
+import { focusContentEditableAtEnd } from "./utils/chat-input.utils";
 import { cn } from "#/utils/utils";
 
 export interface CustomChatInputProps {
@@ -49,7 +54,12 @@ export function CustomChatInput({
   className = "",
   buttonClassName = "",
 }: CustomChatInputProps) {
+  const { t } = useTranslation("openhands");
   const [canSubmit, setCanSubmit] = React.useState(false);
+  // The helper model's suggested next message (Intelligent interface): shown
+  // as ghost text while the input is empty, taken into the input with Tab.
+  const suggestion = useComposerSuggestionStore((s) => s.suggestion);
+  const ghost = disabled ? null : suggestion;
   const {
     submittedMessage,
     clearAllFiles,
@@ -164,6 +174,28 @@ export function CustomChatInput({
     chatInputRef as React.RefObject<HTMLDivElement | null>,
   );
 
+  // Tab on an empty input writes the suggestion in, the same way typing
+  // would (resize, draft, send button), with the caret at its end.
+  const takeSuggestion = (e: React.KeyboardEvent, text: string): boolean => {
+    const element = chatInputRef.current;
+    if (
+      e.key !== "Tab" ||
+      e.shiftKey ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      !element ||
+      !checkIsContentEmpty()
+    ) {
+      return false;
+    }
+    e.preventDefault();
+    element.textContent = text;
+    element.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    focusContentEditableAtEnd(element);
+    return true;
+  };
+
   // Cleanup: reset suggestions visibility when component unmounts
   useEffect(
     () => () => {
@@ -201,7 +233,11 @@ export function CustomChatInput({
           showButton={showButton}
           buttonClassName={buttonClassName}
           chatInputRef={chatInputRef}
-          placeholder={placeholder}
+          placeholder={
+            ghost
+              ? `${HELPER_MARK} ${ghost}   ${t(I18nKey.INTELLIGENT_UI$TAB_TO_USE)}`
+              : placeholder
+          }
           handleFileIconClick={handleFileIconClick}
           handleSubmit={handleSubmitAndSync}
           onDragOver={handleDragOver}
@@ -216,6 +252,7 @@ export function CustomChatInput({
           }}
           onPaste={handlePaste}
           onKeyDown={(e) => {
+            if (ghost && takeSuggestion(e, ghost)) return;
             if (handleSlashKeyDown(e)) return;
             if (handleMentionKeyDown(e)) return;
             handleKeyDown(e, isDisabled, handleSubmitAndSync);
