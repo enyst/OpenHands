@@ -288,7 +288,7 @@ export function startFront(config, { env = process.env, auth } = {}) {
       );
       for (const [prefix, url] of sorted) {
         const note =
-          prefix === AGENT_SERVER_ROUTE
+          url === agentServer
             ? " (agent-server, member token)"
             : matchesPathPrefix(prefix, AUTOMATION_PREFIX)
               ? " (automation, role check)"
