@@ -50362,5 +50362,23 @@
     "uk": "Tab, щоб використати",
     "ca": "Tab per fer-la servir",
     "id": "Tab untuk memakai"
+  },
+  "INTELLIGENT_UI$SERVER_UNSUPPORTED": {
+    "en": "This Agent Server has the switch but not the helper settings. Update the Agent Server, then come back here to pick a helper.",
+    "ja": "この Agent Server にはスイッチはありますが、ヘルパーの設定がありません。Agent Server を更新してから、ここでヘルパーを選んでください。",
+    "zh-CN": "此 Agent Server 有该开关，但没有助手设置。请更新 Agent Server，然后回到这里选择助手。",
+    "zh-TW": "此 Agent Server 有此開關，但沒有助手設定。請更新 Agent Server，再回到這裡選擇助手。",
+    "ko-KR": "이 Agent Server에는 스위치는 있지만 도우미 설정이 없습니다. Agent Server를 업데이트한 뒤 여기로 돌아와 도우미를 고르세요.",
+    "no": "Denne Agent Server har bryteren, men ikke hjelperinnstillingene. Oppdater Agent Server, og kom så tilbake hit for å velge en hjelper.",
+    "it": "Questo Agent Server ha l'interruttore ma non le impostazioni dell'aiutante. Aggiorna l'Agent Server, poi torna qui a scegliere un aiutante.",
+    "pt": "Este Agent Server tem o interruptor, mas não as definições do ajudante. Atualize o Agent Server e volte aqui para escolher um ajudante.",
+    "es": "Este Agent Server tiene el interruptor pero no la configuración del ayudante. Actualiza el Agent Server y vuelve aquí para elegir un ayudante.",
+    "ar": "يحتوي خادم Agent Server هذا على المفتاح لكن دون إعدادات المساعد. حدّث Agent Server ثم عد إلى هنا لاختيار مساعد.",
+    "fr": "Cet Agent Server a l'interrupteur mais pas les réglages de l'assistant. Mettez l'Agent Server à jour, puis revenez ici choisir un assistant.",
+    "tr": "Bu Agent Server'da anahtar var ama yardımcı ayarları yok. Agent Server'ı güncelleyin, sonra yardımcı seçmek için buraya dönün.",
+    "de": "Dieser Agent Server hat den Schalter, aber nicht die Helfer-Einstellungen. Aktualisieren Sie den Agent Server und wählen Sie dann hier einen Helfer.",
+    "uk": "Цей Agent Server має перемикач, але не має налаштувань помічника. Оновіть Agent Server і поверніться сюди, щоб вибрати помічника.",
+    "ca": "Aquest Agent Server té l'interruptor però no la configuració de l'ajudant. Actualitza l'Agent Server i torna aquí per triar un ajudant.",
+    "id": "Agent Server ini punya sakelarnya tetapi belum punya pengaturan pembantu. Perbarui Agent Server, lalu kembali ke sini untuk memilih pembantu."
   }
 }

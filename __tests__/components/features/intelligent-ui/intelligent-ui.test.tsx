@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "test-utils";
 import ExperimentalSettingsScreen from "#/routes/experimental-settings";
@@ -10,6 +10,7 @@ import { useConversationStore } from "#/stores/conversation-store";
 import { ProjectBoard } from "#/components/features/projects/project-board";
 import { experimentalFeaturesService } from "#/api/experimental-features-service/experimental-features-service.api";
 import {
+  IntelligentUIRequestError,
   intelligentUiService,
   type HelperInfo,
   type IntelligentUISettings,
@@ -112,6 +113,50 @@ describe("Intelligent interface", () => {
     await user.tab();
     expect(update).toHaveBeenLastCalledWith({ daily_limit: 0.5 });
     expect(await screen.findByTestId("helper-spend")).toBeInTheDocument();
+  });
+
+  it("turns the helper off with the Off option and offers no clear button", async () => {
+    turnOn();
+    vi.spyOn(intelligentUiService, "getSettings").mockResolvedValue(
+      settings({ profile: "small", status: "ready" }),
+    );
+    const update = vi
+      .spyOn(intelligentUiService, "updateSettings")
+      .mockResolvedValue(settings());
+    const user = userEvent.setup();
+
+    renderWithProviders(<ExperimentalSettingsScreen />);
+
+    const picker = await screen.findByTestId("helper-settings");
+    expect(
+      within(picker).queryByRole("button", { name: /clear/i }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("helper-profile"));
+    await user.click(
+      await screen.findByRole("option", { name: "INTELLIGENT_UI$OPTION_OFF" }),
+    );
+    expect(update).toHaveBeenCalledWith({ helper_profile: null });
+    await waitFor(() =>
+      expect(screen.getByTestId("helper-status")).toHaveAttribute(
+        "data-status",
+        "off",
+      ),
+    );
+  });
+
+  it("says the server needs an update when it lists the switch but not the settings", async () => {
+    turnOn();
+    const get = vi
+      .spyOn(intelligentUiService, "getSettings")
+      .mockRejectedValue(new IntelligentUIRequestError(404, "Not Found"));
+
+    renderWithProviders(<ExperimentalSettingsScreen />);
+
+    expect(
+      await screen.findByTestId("helper-settings-unsupported"),
+    ).toHaveTextContent("INTELLIGENT_UI$SERVER_UNSUPPORTED");
+    expect(screen.queryByTestId("helper-profile")).not.toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it("reads no helper settings while the feature is off", async () => {

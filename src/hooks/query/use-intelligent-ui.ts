@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  IntelligentUIRequestError,
   intelligentUiService,
   type IntelligentUISettings,
   type IntelligentUIUpdate,
@@ -24,6 +25,10 @@ export const useIntelligentUiSettings = () => {
     queryFn: intelligentUiService.getSettings,
     enabled: enabled && backend.kind === "local",
     staleTime: 1000 * 30,
+    // 404 with the switch on: the server predates these settings.
+    retry: (count, error) =>
+      !(error instanceof IntelligentUIRequestError && error.status === 404) &&
+      count < 3,
   });
 };
 

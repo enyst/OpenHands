@@ -11,6 +11,7 @@ import {
 } from "#/hooks/query/use-intelligent-ui";
 import {
   formatCost,
+  IntelligentUIRequestError,
   type HelperStatus,
   type IntelligentUIUpdate,
 } from "#/api/intelligent-ui-service/intelligent-ui-service.api";
@@ -58,11 +59,22 @@ function StatusPill({ status }: { status: HelperStatus }) {
  */
 export function HelperSettings() {
   const { t } = useTranslation("openhands");
-  const { data, isLoading } = useIntelligentUiSettings();
+  const { data, isLoading, error } = useIntelligentUiSettings();
   const update = useUpdateIntelligentUiSettings();
   const test = useTestHelper();
   const [limit, setLimit] = React.useState<string | null>(null);
 
+  // A server that lists the switch but predates these settings answers 404.
+  if (error instanceof IntelligentUIRequestError && error.status === 404) {
+    return (
+      <p
+        data-testid="helper-settings-unsupported"
+        className="ml-12 max-w-2xl rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-xs text-warning"
+      >
+        {t(I18nKey.INTELLIGENT_UI$SERVER_UNSUPPORTED)}
+      </p>
+    );
+  }
   if (isLoading || !data) return null;
   const { helper, spend } = data;
 
@@ -154,6 +166,7 @@ export function HelperSettings() {
           ariaLabel={t(I18nKey.INTELLIGENT_UI$HELPER)}
           items={items}
           selectedKey={helper.profile ?? OFF}
+          isClearable={false}
           isDisabled={update.isPending}
           onSelectionChange={(key) => {
             const value = key?.toString();
