@@ -12,8 +12,8 @@
  *     --run "$OH_VERIFY_RUN" [--seconds 1800] [--no-guest] [--keyring own|session]
  *
  * It turns member sign-in on in the run's saved launcher environment
- * (OH_CANVAS_AUTH=members, both providers pointed at itself, the seeded QA
- * members below, OH_CANVAS_GUEST=1 unless --no-guest) and restores every
+ * (OH_CANVAS_AUTH=members, both providers pointed at itself, qa-writer as the first
+ * member, OH_CANVAS_GUEST=1 unless --no-guest) and restores every
  * value it changed on exit; `control-openhands restart` then makes Canvas use
  * it. The run's own origin (http://127.0.0.1:<ingress>) is the issuer and
  * callback origin, so no public URL is set.
@@ -23,7 +23,8 @@
  *
  *   node .../sign-in-standin.mjs as --run "$OH_VERIFY_RUN" <person>
  *
- * People (PEOPLE below): qa-writer and qa-reader are seeded (write, read);
+ * People (PEOPLE below): qa-writer is the first write member; qa-reader joins
+ * through a read invite from qa-writer (see F33).
  * qa-invitee is a GitHub account that is not a member (for invites);
  * qa-stranger is a GitHub account nobody invited; qa-google, qa-google-other
  * and qa-google-unverified are Google accounts (the last with an unverified
@@ -153,8 +154,6 @@ export const PEOPLE = {
   },
 };
 
-export const SEED_MEMBERS = "github:910001:write,github:910002:read";
-
 /** The launcher environment for member sign-in against the stand-in at `base`. */
 export function signInEnv(
   base,
@@ -171,7 +170,7 @@ export function signInEnv(
     ...(keyringAddress ? { DBUS_SESSION_BUS_ADDRESS: keyringAddress } : {}),
     OH_CANVAS_AUTH_GITHUB_BASE_URL: `${base}/github`,
     OH_CANVAS_AUTH_GOOGLE_BASE_URL: `${base}/google`,
-    OH_CANVAS_SEED_MEMBERS: SEED_MEMBERS,
+    OH_CANVAS_FIRST_MEMBER: `github:${PEOPLE["qa-writer"].user.id}`,
     OH_CANVAS_GUEST: guest ? "1" : null,
   };
 }
