@@ -39,7 +39,7 @@ type StandIn = Awaited<ReturnType<typeof startProviderStandIn>>;
 type Auth = ReturnType<typeof createCanvasAuth>;
 
 const ENGEL = {
-  id: 6080905,
+  id: 900001,
   login: "enyst",
   name: "Engel",
   avatar_url: "https://avatars.example/e",
@@ -120,7 +120,9 @@ async function startHost(
     log?: (m: string) => void;
   } = {},
 ): Promise<Host> {
-  const stateDir = mkdtempSync(join(tmpdir(), "canvas-auth-"));
+  const stateDir =
+    extraEnv.OH_CANVAS_AUTH_STATE_DIR ??
+    mkdtempSync(join(tmpdir(), "canvas-auth-"));
   const forwarded: Host["forwarded"] = [];
   const toAgentServer: Host["toAgentServer"] = [];
   let auth: Auth | null = null;
@@ -163,7 +165,7 @@ async function startHost(
     OH_CANVAS_AUTH_GITHUB_BASE_URL: standIn.githubBase,
     OH_CANVAS_GOOGLE_CLIENT_ID: "google-client",
     OH_CANVAS_AUTH_GOOGLE_BASE_URL: standIn.googleBase,
-    OH_CANVAS_SEED_MEMBERS: `github:${ENGEL.id}:write`,
+    OH_CANVAS_FIRST_MEMBER: `github:${ENGEL.id}`,
     OPENHANDS_AUTOMATION_API_KEY: AUTOMATION_KEY,
     ...extraEnv,
   };
@@ -280,7 +282,7 @@ function decodeJwt(token: string) {
 }
 
 describe("sign-in", () => {
-  it("signs a seeded GitHub member in, refreshes their profile and returns them where they started", async () => {
+  it("signs the first GitHub writer in on a fresh store, refreshes their profile and returns them where they started", async () => {
     const host = await startHost();
     const engel = browser(host);
 
@@ -300,8 +302,10 @@ describe("sign-in", () => {
     });
   });
 
-  it("refuses an account that is neither seeded nor invited", async () => {
-    const host = await startHost();
+  it("ignores a retired bulk setting that names a non-member", async () => {
+    const host = await startHost({
+      OH_CANVAS_SEED_MEMBERS: `github:${MALLORY.id}:write`,
+    });
     const mallory = browser(host);
 
     const callback = await mallory.signIn("github", MALLORY);
@@ -309,6 +313,44 @@ describe("sign-in", () => {
     expect(callback.status).toBe(403);
     expect(await callback.text()).toContain("not a member");
     expect(mallory.cookie).toBeNull();
+  });
+
+  it("retains a writer and an invited reader when restarted without bootstrap", async () => {
+    const first = await startHost();
+    const writer = await signedInWriter(first);
+    const reader = browser(first);
+    const invitation = await invite(writer, {
+      role: "read",
+      for_provider: "github",
+      for_subject: String(ROSA.id),
+    });
+    expect(
+      (await reader.signIn("github", ROSA, { invite: invitation.secret }))
+        .status,
+    ).toBe(302);
+    const writerBefore = (await (await writer.get("/auth/me")).json()).member;
+    const readerBefore = (await (await reader.get("/auth/me")).json()).member;
+    await hosts.pop()!.close();
+
+    const restarted = await startHost({
+      OH_CANVAS_AUTH_STATE_DIR: first.stateDir,
+      OH_CANVAS_FIRST_MEMBER: "",
+    });
+    const writerAgain = await signedInWriter(restarted);
+    const readerAgain = browser(restarted);
+    expect((await readerAgain.signIn("github", ROSA)).status).toBe(302);
+    expect(
+      (await (await writerAgain.get("/auth/me")).json()).member,
+    ).toMatchObject({
+      id: writerBefore.id,
+      role: "write",
+    });
+    expect(
+      (await (await readerAgain.get("/auth/me")).json()).member,
+    ).toMatchObject({
+      id: readerBefore.id,
+      role: "read",
+    });
   });
 
   it("finishes a provider return only once", async () => {
@@ -1281,7 +1323,7 @@ describe("provider secrets", () => {
             ...testKeyring.env,
             OH_CANVAS_AUTH: "members",
             OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(join(tmpdir(), "ia-")),
-            OH_CANVAS_SEED_MEMBERS: `github:${ENGEL.id}:write`,
+            OH_CANVAS_FIRST_MEMBER: `github:${ENGEL.id}`,
             OH_CANVAS_GITHUB_CLIENT_ID: "gh-client",
             OH_CANVAS_GOOGLE_CLIENT_ID: "google-client",
             OH_CANVAS_GITHUB_CLIENT_SECRET: "retired-github",
@@ -1328,12 +1370,12 @@ describe("configuration", () => {
       resolveAuthConfig({
         env: {
           OH_CANVAS_AUTH: "members",
-          OH_CANVAS_SEED_MEMBERS: "enyst:write",
+          OH_CANVAS_FIRST_MEMBER: "invalid-bootstrap",
         },
         host: "127.0.0.1",
         port: 8000,
       }),
-    ).toThrow(/seed member/);
+    ).toThrow(/OH_CANVAS_FIRST_MEMBER/);
     expect(
       resolveAuthConfig({
         env: {
@@ -1357,9 +1399,7 @@ describe("member store sessions", () => {
       dir: mkdtempSync(join(tmpdir(), "canvas-auth-store-")),
       now: () => t,
     });
-    const [id] = store.seed([
-      { provider: "github", subject: "6080905", role: "write" },
-    ]);
+    const id = store.addFirstMember(String(ENGEL.id));
     const { secret, expiresAt } = store.createSession(id);
 
     t += 60 * 60 * 1000;
