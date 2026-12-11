@@ -33,8 +33,7 @@
  *   OH_CANVAS_GOOGLE_CLIENT_ID         Google OAuth client
  *   (client secrets)                   only in the OS keyring, never the
  *                                      environment: see secrets.mjs
- *   OH_CANVAS_SEED_MEMBERS             github:<id>:<role>,... accepted without an invite
- *   OH_CANVAS_FIRST_MEMBER             github:<id>, a seeded write member
+ *   OH_CANVAS_FIRST_MEMBER             github:<id>, the first write member
  *   OH_CANVAS_GUEST=1                  offer "Look around as guest" (a read member)
  *   OH_CANVAS_AUTH_AUDIENCES           token audiences (default agent-server,automation)
  *   OH_CANVAS_AUTH_SIGNING_KEY         private P-384 JWK (else kept in the secret store)
@@ -77,7 +76,6 @@ import {
   GUEST_SESSION_MS,
   StoreError,
   openMemberStore,
-  parseSeedMembers,
 } from "./store.mjs";
 import { createTokenIssuer, loadSigningKey } from "./tokens.mjs";
 import { openWriteLog } from "./write-log.mjs";
@@ -174,14 +172,10 @@ export function resolveAuthConfig({
       "OH_CANVAS_AUTH=members needs OH_CANVAS_PUBLIC_URL (or PUBLIC_URL) on a non-loopback host, so sign-in callbacks have one fixed address.",
     );
   }
-  const seeds = parseSeedMembers(env.OH_CANVAS_SEED_MEMBERS);
   const first = env.OH_CANVAS_FIRST_MEMBER?.trim();
-  if (first) {
-    const match = /^github:(\d{1,20})$/.exec(first);
-    if (!match) {
-      throw new Error("OH_CANVAS_FIRST_MEMBER must be github:<numeric id>.");
-    }
-    seeds.push({ provider: "github", subject: match[1], role: "write" });
+  const firstMember = first?.match(/^github:(\d{1,20})$/);
+  if (first && !firstMember) {
+    throw new Error("OH_CANVAS_FIRST_MEMBER must be github:<numeric id>.");
   }
   const audiences = String(
     env.OH_CANVAS_AUTH_AUDIENCES ?? "agent-server,automation",
@@ -195,7 +189,7 @@ export function resolveAuthConfig({
   return {
     publicOrigin,
     secure: publicOrigin.startsWith("https://"),
-    seeds,
+    firstMemberId: firstMember?.[1],
     guest: env.OH_CANVAS_GUEST?.trim() === "1",
     audiences,
     stateDir,
@@ -290,13 +284,12 @@ export function createCanvasAuth({
     );
   }
   const store = openMemberStore({ dir: config.stateDir, file: storeFile, now });
-  const added = store.seed(config.seeds);
-  if (added.length) log(`added ${added.length} seeded member(s).`);
+  if (config.firstMemberId && store.addFirstMember(config.firstMemberId)) {
+    log("added the first GitHub writer.");
+  }
   store.syncGuest(config.guest);
   if (store.activeWriters() === 0) {
-    log(
-      "there is no active write member yet; set OH_CANVAS_SEED_MEMBERS or OH_CANVAS_FIRST_MEMBER.",
-    );
+    log("there is no active write member yet; set OH_CANVAS_FIRST_MEMBER.");
   }
   const writeLog = openWriteLog({
     dir: storeFile === ":memory:" ? null : config.stateDir,
