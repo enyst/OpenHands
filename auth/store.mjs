@@ -103,30 +103,6 @@ export function newSecret() {
 }
 
 /**
- * Parse `OH_CANVAS_SEED_MEMBERS`: `github:<numeric id>:<role>`, comma-separated.
- * A bad entry stops the start, since a typo would otherwise lock someone out
- * without a word.
- *
- * @param {string | undefined} value
- * @returns {{ provider: "github", subject: string, role: "read" | "write" }[]}
- */
-export function parseSeedMembers(value) {
-  const seeds = [];
-  for (const raw of String(value ?? "").split(",")) {
-    const entry = raw.trim();
-    if (!entry) continue;
-    const match = /^github:(\d{1,20}):(read|write)$/.exec(entry);
-    if (!match) {
-      throw new Error(
-        `Invalid seed member ${JSON.stringify(entry)}: expected github:<numeric id>:read|write`,
-      );
-    }
-    seeds.push({ provider: "github", subject: match[1], role: match[2] });
-  }
-  return seeds;
-}
-
-/**
  * @param {{ dir?: string, file?: string, now?: () => number }} options
  */
 export function openMemberStore({ dir, file, now = Date.now }) {
@@ -204,28 +180,27 @@ export function openMemberStore({ dir, file, now = Date.now }) {
     location,
     close: () => db.close(),
 
-    /** Add seeded members whose identity this store has never seen. */
-    seed(seeds) {
-      const added = [];
-      transaction(() => {
-        for (const seed of seeds) {
-          const known = q(
-            "SELECT 1 FROM identities WHERE provider = ? AND subject = ?",
-          ).get(seed.provider, seed.subject);
-          if (known) continue;
-          const id = randomUUID();
-          const t = now();
+    /** Bootstrap the configured writer once, preserving any existing membership. */
+    addFirstMember(githubId) {
+      return transaction(() => {
+        if (
           q(
-            `INSERT INTO members (id, display_name, role, status, created_at, updated_at)
-             VALUES (?, ?, ?, 'active', ?, ?)`,
-          ).run(id, `${seed.provider}:${seed.subject}`, seed.role, t, t);
-          q(
-            `INSERT INTO identities (provider, subject, member_id) VALUES (?, ?, ?)`,
-          ).run(seed.provider, seed.subject, id);
-          added.push(id);
+            "SELECT 1 FROM identities WHERE provider = 'github' AND subject = ?",
+          ).get(githubId)
+        ) {
+          return null;
         }
+        const id = randomUUID();
+        const t = now();
+        q(
+          `INSERT INTO members (id, display_name, role, status, created_at, updated_at)
+           VALUES (?, ?, 'write', 'active', ?, ?)`,
+        ).run(id, `github:${githubId}`, t, t);
+        q(
+          "INSERT INTO identities (provider, subject, member_id) VALUES ('github', ?, ?)",
+        ).run(githubId, id);
+        return id;
       });
-      return added;
     },
 
     /**
