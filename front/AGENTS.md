@@ -30,7 +30,8 @@ conversations.
   from upstream. The dev launchers keep one switch (`front/launch.mjs`) and
   the secret hand-off; `bind-host.mjs` keeps its rule that no page carries
   the key when members are on.
-- The write log of agent-server writes. The agent-server keeps it, with the
+- The write log of agent-server writes. The agent-server keeps it
+  (`auth_log.jsonl` in its state folder, `OH_PERSISTENCE_DIR`), with the
   member's name from the token; the front's `audit.jsonl` holds sign-ins,
   member and invite changes, automation writes and refusals.
 

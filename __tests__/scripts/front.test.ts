@@ -19,7 +19,6 @@ import {
   startFront,
 } from "../../front/server.mjs";
 import {
-  agentServerMemberEnv,
   entryScript,
   frontEnv,
   pagesHost,
@@ -248,20 +247,6 @@ describe("front/server.mjs configuration", () => {
       OH_SECRET_KEY: "sk",
       OH_CANVAS_AUTH_SIGNING_KEY: "jwk",
     });
-    // The agent-server keeps a write log once members are on.
-    expect(
-      agentServerMemberEnv(
-        { stateDir: "/state" },
-        { OH_CANVAS_AUTH: "members" },
-      ),
-    ).toEqual({ OH_WRITE_LOG_PATH: path.join("/state", "write_log.jsonl") });
-    expect(
-      agentServerMemberEnv(
-        { stateDir: "/state" },
-        { OH_CANVAS_AUTH: "members", OH_WRITE_LOG_PATH: "/private/w.jsonl" },
-      ),
-    ).toEqual({ OH_WRITE_LOG_PATH: "/private/w.jsonl" });
-    expect(agentServerMemberEnv({ stateDir: "/state" }, {})).toEqual({});
   });
 });
 

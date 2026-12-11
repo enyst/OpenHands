@@ -101,7 +101,6 @@ import {
 } from "./bind-host.mjs";
 import { takeAuthSecrets, withoutAuthSecrets } from "../auth/secrets.mjs";
 import {
-  agentServerMemberEnv,
   entryScript,
   frontEnv,
   membersOn,
@@ -1201,7 +1200,6 @@ function startAgentServer(config) {
       verbose: config.verbose,
     }),
     ...buildAgentServerAutomationEnv(config),
-    ...agentServerMemberEnv(config),
     OPENHANDS_REMOTE_WS_READY_REQUIRED:
       process.env.OPENHANDS_REMOTE_WS_READY_REQUIRED || "false",
     // Ensure the agent-server uses the resolved key from config. This is
