@@ -76,7 +76,6 @@ import {
 import { applySessionKeyPolicy, bindHostArgs } from "./bind-host.mjs";
 import { takeAuthSecrets, withoutAuthSecrets } from "../auth/secrets.mjs";
 import {
-  agentServerMemberEnv,
   entryScript,
   frontEnv,
   membersOn,
@@ -368,7 +367,6 @@ function startAgentServer(config) {
       verbose: config.verbose,
     }),
     ...buildAgentServerAutomationEnv(config),
-    ...agentServerMemberEnv(config),
   };
 
   spawnService(
