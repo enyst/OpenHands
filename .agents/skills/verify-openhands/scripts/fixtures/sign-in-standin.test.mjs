@@ -148,9 +148,8 @@ test("trust puts the host's published key into the run and stop restores it", as
   assert.deepEqual(JSON.parse(env.OH_AUTH_PUBLIC_KEYS_0_PUBLIC_KEY), key);
   assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_ISSUER, base);
   assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_AUDIENCE, "agent-server");
-  // Writers and readers (Guest included) both get in.
-  assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_SCOPES_0, "api");
-  assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_SCOPES_1, "api:read");
+  // No scopes: the agent-server's default admits writers and readers.
+  assert.equal(env.OH_AUTH_PUBLIC_KEYS_0_SCOPES_0, undefined);
 
   child.kill("SIGTERM");
   await exited;

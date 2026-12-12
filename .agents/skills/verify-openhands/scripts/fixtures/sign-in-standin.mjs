@@ -61,8 +61,8 @@
  *
  * reads the host's /auth/jwks.json and puts its key into the launcher
  * environment (OH_AUTH_PUBLIC_KEYS_0_KID, _PUBLIC_KEY, _ISSUER, _AUDIENCE
- * agent-server, and _SCOPES_0 api / _SCOPES_1 api:read so read members and
- * Guest get in); one more `control-openhands restart` applies it. It needs an
+ * agent-server; no scopes, so the agent-server's default `api` and `api:read`
+ * let writers, read members and Guest in); one more `control-openhands restart` applies it. It needs an
  * agent-server that accepts tokens (enyst/openhands-agent-server, e.g.
  * `control-openhands launch --new --sdk-path <checkout>`).
  *
@@ -412,10 +412,6 @@ async function trust(options) {
     OH_AUTH_PUBLIC_KEYS_0_PUBLIC_KEY: JSON.stringify(key),
     OH_AUTH_PUBLIC_KEYS_0_ISSUER: base,
     OH_AUTH_PUBLIC_KEYS_0_AUDIENCE: "agent-server",
-    // Writers' tokens carry `api`, readers' and Guest's `api:read`; the
-    // agent-server admits only the scopes listed here (default `api`).
-    OH_AUTH_PUBLIC_KEYS_0_SCOPES_0: "api",
-    OH_AUTH_PUBLIC_KEYS_0_SCOPES_1: "api:read",
   });
   // The first value seen before the stand-in is what its stop restores.
   writePrivate(file, {
