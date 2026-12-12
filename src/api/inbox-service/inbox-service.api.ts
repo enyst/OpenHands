@@ -4,13 +4,16 @@
  * the attention of every conversation while the `inbox` experimental
  * feature is on, and answers 404 while it is off, or when it has no inbox.
  *
- * TODO: use `InboxClient` and its types from `@openhands/typescript-client`
- * after an SDK release with it (OpenHands/software-agent-sdk#7497).
+ * The typed `InboxClient` that mirrors these routes is in the SDK's
+ * TypeScript client (OpenHands/software-agent-sdk#7497) but not in a released
+ * package yet. Until one is, this file calls the routes with fetch (listed in
+ * no-direct-agent-server-calls.test.ts), and the types below are the
+ * client's, copied.
+ * TODO: use `InboxClient` and its types after an SDK release with them.
  */
-import { HttpClient } from "@openhands/typescript-client";
 import type { ProjectAttention } from "@openhands/typescript-client/clients";
 
-import { getAgentServerHttpClientOptions } from "../agent-server-client-options";
+import { getAgentServerClientOptions } from "../agent-server-client-options";
 
 /** The inbox's groups, most pressing first. */
 export const INBOX_GROUPS = [
@@ -56,7 +59,30 @@ export interface InboxPage {
   next_page_id: string | null;
 }
 
-const http = () => new HttpClient(getAgentServerHttpClientOptions());
+/** A refused inbox call; `status` is 404 while the inbox is off. */
+export class InboxRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Inbox request failed (${status})`);
+    this.name = "InboxRequestError";
+  }
+}
+
+async function request(
+  method: "GET" | "POST",
+  path: string,
+  params: Record<string, string | number> = {},
+): Promise<Response> {
+  const { host, apiKey } = getAgentServerClientOptions();
+  const query = new URLSearchParams(
+    Object.entries(params).map(([key, value]) => [key, String(value)]),
+  ).toString();
+  const response = await fetch(`${host}${path}${query ? `?${query}` : ""}`, {
+    method,
+    headers: apiKey ? { "X-Session-API-Key": apiKey } : {},
+  });
+  if (!response.ok) throw new InboxRequestError(response.status);
+  return response;
+}
 
 const conversationPath = (conversationId: string, action: string) =>
   `/api/inbox/${encodeURIComponent(conversationId.replaceAll("-", ""))}/${action}`;
@@ -79,10 +105,8 @@ export const InboxService = {
     if (group) params.group = group;
     if (pageId) params.page_id = pageId;
     if (limit) params.limit = limit;
-    const response = await http().get<Partial<InboxPage>>("/api/inbox", {
-      params,
-    });
-    const page = response.data;
+    const response = await request("GET", "/api/inbox", params);
+    const page = (await response.json()) as Partial<InboxPage>;
     return {
       counts: {
         needs_you: 0,
@@ -99,11 +123,11 @@ export const InboxService = {
 
   /** Resolve a conversation for the user: it moves to Resolved. */
   async resolveConversation(conversationId: string): Promise<void> {
-    await http().post(conversationPath(conversationId, "resolve"));
+    await request("POST", conversationPath(conversationId, "resolve"));
   },
 
   /** Reopen a resolved conversation: it goes back to where it stands. */
   async reopenConversation(conversationId: string): Promise<void> {
-    await http().post(conversationPath(conversationId, "reopen"));
+    await request("POST", conversationPath(conversationId, "reopen"));
   },
 };

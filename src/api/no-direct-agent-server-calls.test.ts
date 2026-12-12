@@ -10,6 +10,8 @@ const ALLOWED_AD_HOC_HTTP_FILES = new Set([
   "api/main-app-auth.ts",
   // Until a released typescript-client carries IntelligentUIClient.
   "api/intelligent-ui-service/intelligent-ui-service.api.ts",
+  // Until a released typescript-client carries InboxClient.
+  "api/inbox-service/inbox-service.api.ts",
 ]);
 
 function collectSourceFiles(dir: string): string[] {
