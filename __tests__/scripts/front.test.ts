@@ -18,11 +18,18 @@ import {
   parseArgs,
   startFront,
 } from "../../front/server.mjs";
-import {
-  entryScript,
-  frontEnv,
-  pagesHost,
-} from "../../front/launch.mjs";
+import { openMemberStore } from "../../auth/store.mjs";
+import { entryScript, frontEnv, pagesHost } from "../../front/launch.mjs";
+
+/** A fresh state directory whose Guest a write member has turned on. */
+function guestOnStateDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "front-"));
+  const store = openMemberStore({ dir });
+  store.ensureGuest();
+  store.updateMember("guest", { role: "read", status: "active" });
+  store.close();
+  return dir;
+}
 
 // Real sockets to real local servers: no request mocking here.
 beforeAll(() => mswServer.close());
@@ -269,9 +276,8 @@ describe("front/server.mjs with its upstreams", () => {
     await close(probe);
     const env: Record<string, string> = {
       OH_CANVAS_AUTH: "members",
-      OH_CANVAS_GUEST: "1",
       OH_CANVAS_SECRET_STORE: "memory",
-      OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(path.join(tmpdir(), "front-")),
+      OH_CANVAS_AUTH_STATE_DIR: guestOnStateDir(),
     };
     const config = buildConfig(
       parseArgs([
@@ -423,7 +429,6 @@ describe("front/server.mjs with its upstreams", () => {
   it("keeps an unready agent-server closed", async () => {
     const env: Record<string, string> = {
       OH_CANVAS_AUTH: "members",
-      OH_CANVAS_GUEST: "1",
       OH_CANVAS_SECRET_STORE: "memory",
       OH_CANVAS_AUTH_STATE_DIR: mkdtempSync(path.join(tmpdir(), "front-")),
     };
