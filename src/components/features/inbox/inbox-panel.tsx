@@ -16,6 +16,7 @@ import {
 } from "#/hooks/query/use-inbox";
 import { useBackendScopedPath } from "#/hooks/use-backend-scoped-path";
 import { useOptionalConversationId } from "#/hooks/use-conversation-id";
+import { useConversationDisplayTitleState } from "#/hooks/use-conversation-display-title";
 import { NavigationLink } from "#/components/shared/navigation-link";
 import { AttentionMark } from "#/components/features/conversation-attention/attention-mark";
 import { ConversationPanelNewThreadPicker } from "#/components/features/conversation-panel/conversation-panel-new-thread-picker";
@@ -59,10 +60,13 @@ function StatusLine({ conversation }: { conversation: InboxConversation }) {
 
 function InboxRow({
   conversation,
+  title,
   group,
   isCurrent,
 }: {
   conversation: InboxConversation;
+  /** As the ordinary list words it, "New Chat" until a title comes. */
+  title: string;
   group: InboxGroup;
   isCurrent: boolean;
 }) {
@@ -70,7 +74,6 @@ function InboxRow({
   const backendScopedPath = useBackendScopedPath();
   const setResolved = useSetInboxResolved();
   const id = idKey(conversation.conversation_id);
-  const title = conversation.title || t(I18nKey.CONVERSATION$UNTITLED);
   const resolved = conversation.attention === "resolved";
   // A running conversation is not the user's to resolve; it settles first.
   const canResolve = resolved || conversation.attention !== "working";
@@ -215,6 +218,7 @@ function InboxGroupSection({
         return true;
       });
   }, [data]);
+  const getTitle = useConversationDisplayTitleState();
   const label = t(GROUP_LABEL[group]);
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
@@ -240,6 +244,12 @@ function InboxGroupSection({
             <InboxRow
               key={idKey(conversation.conversation_id)}
               conversation={conversation}
+              title={
+                getTitle(
+                  idKey(conversation.conversation_id),
+                  conversation.title,
+                ).title
+              }
               group={group}
               isCurrent={idKey(conversation.conversation_id) === current}
             />
