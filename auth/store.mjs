@@ -204,27 +204,15 @@ export function openMemberStore({ dir, file, now = Date.now }) {
     },
 
     /**
-     * Keep the built-in Guest member in step with the flag. Turning the flag
-     * off disables Guest and bumps its generation, which ends every guest
-     * session at once.
+     * Make sure the built-in Guest member exists. It starts disabled; a write
+     * member turns it on and off on the Members page, like any member.
      */
-    syncGuest(enabled) {
+    ensureGuest() {
       const t = now();
-      const row = getMemberRow(GUEST_ID);
-      if (!row) {
-        q(
-          `INSERT INTO members (id, display_name, role, status, is_guest, created_at, updated_at)
-           VALUES (?, 'Guest', 'read', ?, 1, ?, ?)`,
-        ).run(GUEST_ID, enabled ? "active" : "disabled", t, t);
-        return;
-      }
-      const status = enabled ? "active" : "disabled";
-      if (row.status === status && row.role === "read") return;
       q(
-        `UPDATE members SET status = ?, role = 'read', updated_at = ?,
-         generation = generation + CASE WHEN ? = 'disabled' THEN 1 ELSE 0 END
-         WHERE id = ?`,
-      ).run(status, t, status, GUEST_ID);
+        `INSERT OR IGNORE INTO members (id, display_name, role, status, is_guest, created_at, updated_at)
+         VALUES (?, 'Guest', 'read', 'disabled', 1, ?, ?)`,
+      ).run(GUEST_ID, t, t);
     },
 
     findMemberByIdentity(provider, subject) {
@@ -263,10 +251,9 @@ export function openMemberStore({ dir, file, now = Date.now }) {
 
     getMember: (id) => describe(getMemberRow(id)),
 
-    listMembers({ includeGuest }) {
+    listMembers() {
       const rows = q(
-        `SELECT * FROM members WHERE ${includeGuest ? "1 = 1" : "is_guest = 0"}
-         ORDER BY is_guest, display_name COLLATE NOCASE`,
+        `SELECT * FROM members ORDER BY is_guest, display_name COLLATE NOCASE`,
       ).all();
       return rows.map(describe);
     },
@@ -289,12 +276,6 @@ export function openMemberStore({ dir, file, now = Date.now }) {
         }
         if (row.is_guest && role !== undefined && role !== "read") {
           throw new StoreError("invalid", "Guest is always a read member.");
-        }
-        if (row.is_guest && status !== undefined) {
-          throw new StoreError(
-            "invalid",
-            "Guest is turned on and off by the host's guest setting.",
-          );
         }
         const nextRole = role ?? row.role;
         const nextStatus = status ?? row.status;

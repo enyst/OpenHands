@@ -34,7 +34,6 @@
  *   (client secrets)                   only in the OS keyring, never the
  *                                      environment: see secrets.mjs
  *   OH_CANVAS_FIRST_MEMBER             github:<id>, the first write member
- *   OH_CANVAS_GUEST=1                  offer "Look around as guest" (a read member)
  *   OH_CANVAS_AUTH_AUDIENCES           token audiences (default agent-server,automation)
  *   OH_CANVAS_AUTH_SIGNING_KEY         private P-384 JWK (else kept in the secret store)
  *   OH_CANVAS_AUTH_STATE_DIR           where members.sqlite and audit.jsonl live
@@ -190,7 +189,6 @@ export function resolveAuthConfig({
     publicOrigin,
     secure: publicOrigin.startsWith("https://"),
     firstMemberId: firstMember?.[1],
-    guest: env.OH_CANVAS_GUEST?.trim() === "1",
     audiences,
     stateDir,
     homePath: `${base}/`,
@@ -278,16 +276,18 @@ export function createCanvasAuth({
     keyringMissing: missingKeyringReason({ env }),
     log,
   });
-  if (providers.size === 0 && !config.guest) {
+  const store = openMemberStore({ dir: config.stateDir, file: storeFile, now });
+  store.ensureGuest();
+  /** Guest is on while its member row is active (Members page). */
+  const guestOn = () => store.getMember(GUEST_ID).status === "active";
+  if (providers.size === 0 && !guestOn()) {
     log(
       "no GitHub or Google client is configured and guest is off, so nobody can sign in.",
     );
   }
-  const store = openMemberStore({ dir: config.stateDir, file: storeFile, now });
   if (config.firstMemberId && store.addFirstMember(config.firstMemberId)) {
     log("added the first GitHub writer.");
   }
-  store.syncGuest(config.guest);
   if (store.activeWriters() === 0) {
     log("there is no active write member yet; set OH_CANVAS_FIRST_MEMBER.");
   }
@@ -775,7 +775,7 @@ export function createCanvasAuth({
 
   async function guestSignIn(req, res) {
     const copy = pageCopy(pageLanguage(req.headers["accept-language"]));
-    if (!config.guest) throw new HttpError(404, "not_found", copy.guestOff);
+    if (!guestOn()) throw new HttpError(404, "not_found", copy.guestOff);
     if (limited("guest", req, GUEST_SIGN_INS_PER_WINDOW)) {
       throw new HttpError(429, "rate_limited", copy.rateLimited);
     }
@@ -819,7 +819,7 @@ export function createCanvasAuth({
             id: pr.id,
             label: pr.label,
           })),
-          guest: config.guest,
+          guest: guestOn(),
         }),
       );
       return;
@@ -840,7 +840,7 @@ export function createCanvasAuth({
     if (isGet && p === `${AUTH_PREFIX}/config`) {
       send(res, 200, {
         providers: [...providers.keys()],
-        guest: config.guest,
+        guest: guestOn(),
         issuer: config.publicOrigin,
         audiences: config.audiences,
       });
@@ -913,7 +913,7 @@ export function createCanvasAuth({
       const full = principal.role === WRITE;
       send(res, 200, {
         members: store
-          .listMembers({ includeGuest: config.guest })
+          .listMembers()
           .filter((m) => full || m.status === "active")
           .map((m) => memberView(m, { full })),
       });

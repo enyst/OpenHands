@@ -26,7 +26,7 @@ function fakeRun() {
   );
   writeFileSync(
     join(run, "private", "launcher-env.json"),
-    JSON.stringify({ KEEP: "1", OH_CANVAS_GUEST: "0" }),
+    JSON.stringify({ KEEP: "1", OH_CANVAS_AUTH: "off" }),
   );
   return run;
 }
@@ -86,7 +86,6 @@ test("turns member sign-in on for the run and restores the environment on exit",
   assert.equal(env.OH_CANVAS_FIRST_MEMBER, "github:910001");
   assert.equal(env.OH_CANVAS_SEED_MEMBERS, undefined);
   assert.equal(env.OH_CANVAS_AUTH_GITHUB_BASE_URL, `${line.baseUrl}/github`);
-  assert.equal(env.OH_CANVAS_GUEST, "1");
   assert.equal(env.KEEP, "1");
 
   // A chosen person is who the provider's authorize step answers with.
@@ -106,14 +105,13 @@ test("turns member sign-in on for the run and restores the environment on exit",
 
   child.kill("SIGTERM");
   await exited;
-  assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_GUEST: "0" });
+  assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_AUTH: "off" });
 });
 
-test("--no-guest leaves guest off and an unknown person is refused", async () => {
+test("an unknown person is refused", async () => {
   const run = fakeRun();
-  const { ready } = await start(run, ["--no-guest"]);
+  const { ready } = await start(run);
   await ready;
-  assert.equal(readEnv(run).OH_CANVAS_GUEST, undefined);
   const chosen = spawnSync(
     process.execPath,
     [FIXTURE, "as", "--run", run, "qa-nobody"],
@@ -156,7 +154,7 @@ test("trust puts the host's published key into the run and stop restores it", as
 
   child.kill("SIGTERM");
   await exited;
-  assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_GUEST: "0" });
+  assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_AUTH: "off" });
 });
 
 test.skipIf(!keyringOnly || process.platform !== "linux")(
@@ -207,6 +205,6 @@ test.skipIf(!keyringOnly || process.platform !== "linux")(
       shared.keyring.read("canvas-auth-google-client-secret"),
       "real-secret",
     );
-    assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_GUEST: "0" });
+    assert.deepEqual(readEnv(run), { KEEP: "1", OH_CANVAS_AUTH: "off" });
   },
 );

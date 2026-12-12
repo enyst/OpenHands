@@ -188,8 +188,7 @@ export function MemberListItem({
             >
               <LogOut aria-hidden className="size-4" strokeWidth={2} />
             </button>
-            {/* Guest is on or off with the host's guest flag, not here. */}
-            {member.is_guest ? null : member.status === "disabled" ? (
+            {member.status === "disabled" ? (
               <button
                 data-testid="member-enable-button"
                 type="button"

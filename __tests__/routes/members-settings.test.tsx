@@ -115,10 +115,10 @@ describe("Members settings", () => {
     expect(
       within(rowFor("Guest")).queryByTestId("member-role-select"),
     ).toBeNull();
-    // Guest is on or off with the host's flag, so it has no disable control.
+    // A write member turns Guest on and off like any member.
     expect(
-      within(rowFor("Guest")).queryByTestId("member-disable-button"),
-    ).toBeNull();
+      within(rowFor("Guest")).getByTestId("member-disable-button"),
+    ).toBeEnabled();
     expect(
       within(rowFor("Ada")).getByTestId("member-disable-button"),
     ).toBeDisabled();

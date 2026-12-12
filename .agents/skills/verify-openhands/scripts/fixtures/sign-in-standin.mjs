@@ -9,11 +9,11 @@
  * single-use codes.
  *
  *   node .agents/skills/verify-openhands/scripts/fixtures/sign-in-standin.mjs \
- *     --run "$OH_VERIFY_RUN" [--seconds 1800] [--no-guest] [--keyring own|session]
+ *     --run "$OH_VERIFY_RUN" [--seconds 1800] [--keyring own|session]
  *
  * It turns member sign-in on in the run's saved launcher environment
  * (OH_CANVAS_AUTH=members, both providers pointed at itself, qa-writer as the first
- * member, OH_CANVAS_GUEST=1 unless --no-guest) and restores every
+ * member) and restores every
  * value it changed on exit; `control-openhands restart` then makes Canvas use
  * it. The run's own origin (http://127.0.0.1:<ingress>) is the issuer and
  * callback origin, so no public URL is set.
@@ -157,7 +157,7 @@ export const PEOPLE = {
 /** The launcher environment for member sign-in against the stand-in at `base`. */
 export function signInEnv(
   base,
-  { guest = true, keyring = false, keyringAddress = null } = {},
+  { keyring = false, keyringAddress = null } = {},
 ) {
   // With a keyring the secrets live there only, never in the environment.
   const secret = keyring ? null : CLIENT_SECRET;
@@ -171,7 +171,6 @@ export function signInEnv(
     OH_CANVAS_AUTH_GITHUB_BASE_URL: `${base}/github`,
     OH_CANVAS_AUTH_GOOGLE_BASE_URL: `${base}/google`,
     OH_CANVAS_FIRST_MEMBER: `github:${PEOPLE["qa-writer"].user.id}`,
-    OH_CANVAS_GUEST: guest ? "1" : null,
   };
 }
 
@@ -478,7 +477,6 @@ async function serve(options) {
     if (provider === "github") standIn.addGitHubUser(user);
 
   const overrides = signInEnv(standIn.base, {
-    guest: options.guest,
     keyring: Boolean(keyring),
     keyringAddress: keyring?.address ?? null,
   });
@@ -544,7 +542,6 @@ async function serve(options) {
       ok: true,
       baseUrl: standIn.base,
       seconds: options.seconds,
-      guest: options.guest,
       keyring: keyring ? keyring.mode : "environment",
       next: "control-openhands restart, `sign-in-standin.mjs trust --run DIR` and restart again for agent-server access, then choose a person with `sign-in-standin.mjs as --run DIR <person>` before each sign-in",
     }),
@@ -557,7 +554,6 @@ function readOptions() {
     options: {
       run: { type: "string", default: process.env.OH_VERIFY_RUN },
       seconds: { type: "string", default: "1800" },
-      "no-guest": { type: "boolean", default: false },
       keyring: { type: "string", default: "own" },
     },
   });
@@ -570,7 +566,6 @@ function readOptions() {
   return {
     run: values.run,
     seconds,
-    guest: !values["no-guest"],
     keyring: values.keyring,
     positionals,
   };

@@ -263,6 +263,14 @@ async function signedInWriter(host: Host) {
   return engel;
 }
 
+/** Turn Guest on, as a write member does on the Members page. */
+async function turnGuestOn(writer: ReturnType<typeof browser>) {
+  const response = await writer.patch("/auth/members/guest", {
+    status: "active",
+  });
+  expect(response.status).toBe(200);
+}
+
 async function invite(by: ReturnType<typeof browser>, body: object) {
   const response = await by.post("/auth/invites", body);
   expect(response.status).toBe(201);
@@ -505,8 +513,9 @@ describe("invites", () => {
   });
 
   it("looks a GitHub login up for a write member only", async () => {
-    const host = await startHost({ OH_CANVAS_GUEST: "1" });
+    const host = await startHost();
     const engel = await signedInWriter(host);
+    await turnGuestOn(engel);
     standIn.addGitHubUser(ROSA);
     const guest = browser(host);
     await guest.post("/auth/guest", {});
@@ -557,8 +566,9 @@ describe("cross-site requests", () => {
 
 describe("access tokens", () => {
   it("mints a 15-minute ES384 token the published key verifies, scoped by role", async () => {
-    const host = await startHost({ OH_CANVAS_GUEST: "1" });
+    const host = await startHost();
     const engel = await signedInWriter(host);
+    await turnGuestOn(engel);
     const guest = browser(host);
     await guest.post("/auth/guest", {});
     const jwks = await (await fetch(`${host.origin}/auth/jwks.json`)).json();
@@ -610,8 +620,9 @@ describe("agent-server requests", () => {
     fetch(`${host.origin}${path}`, init);
 
   it("sends a member's session on as a role-scoped token and never forwards the session cookie", async () => {
-    const host = await startHost({ OH_CANVAS_GUEST: "1" });
+    const host = await startHost();
     const engel = await signedInWriter(host);
+    await turnGuestOn(engel);
     const guest = browser(host);
     await guest.post("/auth/guest", {});
 
@@ -777,8 +788,9 @@ describe("members", () => {
   });
 
   it("shows read members names and roles only, and write members everything", async () => {
-    const host = await startHost({ OH_CANVAS_GUEST: "1" });
+    const host = await startHost();
     const engel = await signedInWriter(host);
+    await turnGuestOn(engel);
     const guest = browser(host);
     await guest.post("/auth/guest", {});
 
@@ -856,17 +868,49 @@ describe("members", () => {
 });
 
 describe("guest", () => {
-  it("is off unless the flag is on", async () => {
+  it("is a listed member that starts off and a write member turns on and off", async () => {
     const host = await startHost();
-    const page = await (await fetch(`${host.origin}/auth/sign-in`)).text();
+    const engel = await signedInWriter(host);
+    const signInPage = async () =>
+      (await fetch(`${host.origin}/auth/sign-in`)).text();
+    const config = async () =>
+      (await (await fetch(`${host.origin}/auth/config`)).json()).guest;
 
+    const listed = (await (await engel.get("/auth/members")).json()).members;
+    const whileOff = await browser(host).post("/auth/guest", {});
+    const offPage = await signInPage();
+    const offConfig = await config();
+
+    await turnGuestOn(engel);
+    const guest = browser(host);
+    const signIn = await guest.post("/auth/guest", {});
+    const onPage = await signInPage();
+    const onConfig = await config();
+
+    const off = await engel.patch("/auth/members/guest", {
+      status: "disabled",
+    });
+
+    expect(listed.find((m: { id: string }) => m.id === "guest")).toMatchObject({
+      display_name: "Guest",
+      role: "read",
+      status: "disabled",
+      is_guest: true,
+    });
+    expect([whileOff.status, offConfig]).toEqual([404, false]);
+    expect(offPage).not.toContain("data-guest");
+    expect([signIn.status, onConfig]).toEqual([200, true]);
+    expect(onPage).toContain("data-guest");
+    expect(off.status).toBe(200);
+    // Turning Guest off ends every guest session at once.
+    expect((await guest.get("/auth/me")).status).toBe(401);
     expect((await browser(host).post("/auth/guest", {})).status).toBe(404);
-    expect(page).not.toContain("guest");
   });
 
   it("signs a visitor in as the read member Guest, whose role cannot be raised", async () => {
-    const host = await startHost({ OH_CANVAS_GUEST: "1" });
+    const host = await startHost();
     const engel = await signedInWriter(host);
+    await turnGuestOn(engel);
     const guest = browser(host);
 
     const response = await guest.post("/auth/guest", {
@@ -1002,10 +1046,11 @@ describe("automation gate", () => {
   });
 
   it("lets a read token read and refuses its writes; forwards allowed calls with the local key only", async () => {
-    const host = await startHost({ OH_CANVAS_GUEST: "1" });
+    const host = await startHost();
+    const engel = await signedInWriter(host);
+    await turnGuestOn(engel);
     const guest = browser(host);
     await guest.post("/auth/guest", {});
-    const engel = await signedInWriter(host);
     const readToken = (
       await (await guest.post("/auth/token", { audience: "automation" })).json()
     ).token;
