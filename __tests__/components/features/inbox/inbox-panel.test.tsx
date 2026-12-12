@@ -139,6 +139,7 @@ const group = (id: InboxGroup) => screen.findByTestId(`inbox-group-${id}`);
 describe("Sidebar inbox", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    localStorage.clear();
     mockInbox();
   });
 
@@ -224,6 +225,29 @@ describe("Sidebar inbox", () => {
     expect(InboxService.reopenConversation).toHaveBeenCalledWith(
       RESOLVED.conversation_id,
     );
+  });
+
+  it("keeps a group open or folded as the user left it", async () => {
+    const { unmount } = renderSidebar();
+    await userEvent.click(
+      within(await group("resolved")).getByTestId(
+        "inbox-group-resolved-toggle",
+      ),
+    );
+    await userEvent.click(
+      within(await group("idle")).getByTestId("inbox-group-idle-toggle"),
+    );
+    unmount();
+
+    renderSidebar();
+    expect(
+      within(await group("resolved")).getByTestId(
+        "inbox-group-resolved-toggle",
+      ),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(await group("idle")).getByTestId("inbox-group-idle-toggle"),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   it("marks the open conversation", async () => {

@@ -152,6 +152,39 @@ function InboxRow({
   );
 }
 
+const OPEN_GROUPS_KEY = "openhands-inbox-open-groups";
+
+/**
+ * Whether a group is open. Resolved starts folded, since it holds what is
+ * done; the user's choice is kept in this browser, so opening a conversation
+ * keeps the sidebar as they left it.
+ */
+function useGroupOpen(group: InboxGroup): [boolean, (open: boolean) => void] {
+  const [open, setOpenState] = React.useState(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem(OPEN_GROUPS_KEY) ?? "{}",
+      ) as Partial<Record<InboxGroup, boolean>>;
+      return saved[group] ?? group !== "resolved";
+    } catch {
+      return group !== "resolved";
+    }
+  });
+  const setOpen = (value: boolean) => {
+    setOpenState(value);
+    try {
+      const saved = JSON.parse(localStorage.getItem(OPEN_GROUPS_KEY) ?? "{}");
+      localStorage.setItem(
+        OPEN_GROUPS_KEY,
+        JSON.stringify({ ...saved, [group]: value }),
+      );
+    } catch {
+      // Storage unavailable: the choice lasts until the sidebar remounts.
+    }
+  };
+  return [open, setOpen];
+}
+
 /**
  * One group: a heading with its count that folds the rows under it, as in
  * "Needs you · 2". Its rows are fetched only while it is open, a page at a
@@ -167,8 +200,7 @@ function InboxGroupSection({
   current: string | null;
 }) {
   const { t } = useTranslation("openhands");
-  // Resolved starts folded: it holds what is done.
-  const [open, setOpen] = React.useState(group !== "resolved");
+  const [open, setOpen] = useGroupOpen(group);
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useInboxGroup(group, open && !!count);
   // A conversation that moved between pages while paging shows once.
@@ -191,7 +223,7 @@ function InboxGroupSection({
         type="button"
         aria-expanded={open}
         data-testid={`inbox-group-${group}-toggle`}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(!open)}
         className={cn(
           "mb-0.5 inline-flex items-center gap-1 px-2 text-xs hover:text-foreground",
           group === "needs_you" && count
