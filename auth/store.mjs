@@ -251,6 +251,12 @@ export function openMemberStore({ dir, file, now = Date.now }) {
 
     getMember: (id) => describe(getMemberRow(id)),
 
+    /** Whether Guest is on: a status lookup only, for public requests. */
+    guestOn: () =>
+      q("SELECT 1 FROM members WHERE id = ? AND status = 'active'").get(
+        GUEST_ID,
+      ) !== undefined,
+
     listMembers() {
       const rows = q(
         `SELECT * FROM members ORDER BY is_guest, display_name COLLATE NOCASE`,

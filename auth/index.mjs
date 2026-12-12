@@ -278,9 +278,7 @@ export function createCanvasAuth({
   });
   const store = openMemberStore({ dir: config.stateDir, file: storeFile, now });
   store.ensureGuest();
-  /** Guest is on while its member row is active (Members page). */
-  const guestOn = () => store.getMember(GUEST_ID).status === "active";
-  if (providers.size === 0 && !guestOn()) {
+  if (providers.size === 0 && !store.guestOn()) {
     log(
       "no GitHub or Google client is configured and guest is off, so nobody can sign in.",
     );
@@ -775,7 +773,7 @@ export function createCanvasAuth({
 
   async function guestSignIn(req, res) {
     const copy = pageCopy(pageLanguage(req.headers["accept-language"]));
-    if (!guestOn()) throw new HttpError(404, "not_found", copy.guestOff);
+    if (!store.guestOn()) throw new HttpError(404, "not_found", copy.guestOff);
     if (limited("guest", req, GUEST_SIGN_INS_PER_WINDOW)) {
       throw new HttpError(429, "rate_limited", copy.rateLimited);
     }
@@ -819,7 +817,7 @@ export function createCanvasAuth({
             id: pr.id,
             label: pr.label,
           })),
-          guest: guestOn(),
+          guest: store.guestOn(),
         }),
       );
       return;
@@ -840,7 +838,7 @@ export function createCanvasAuth({
     if (isGet && p === `${AUTH_PREFIX}/config`) {
       send(res, 200, {
         providers: [...providers.keys()],
-        guest: guestOn(),
+        guest: store.guestOn(),
         issuer: config.publicOrigin,
         audiences: config.audiences,
       });
